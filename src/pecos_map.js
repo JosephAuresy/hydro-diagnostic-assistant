@@ -50,6 +50,25 @@
     '#pecosRoot .pe-info{margin-top:10px;padding:10px 12px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;font-size:13.5px;min-height:56px}' +
     '#pecosRoot .pe-info table{border-collapse:collapse;margin-top:4px}#pecosRoot .pe-info td{padding:1px 14px 1px 0}' +
     '#pecosRoot .pe-note{background:var(--amber-bg);border:1px solid var(--amber);border-radius:10px;padding:9px 12px;font-size:13.5px;margin:10px 0}' +
+    '#pecosRoot .pe-chat{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}' +
+    '#pecosRoot .pe-log{max-height:260px;overflow-y:auto;margin:8px 0;display:flex;flex-direction:column;gap:6px}' +
+    '#pecosRoot .pe-msg{padding:7px 11px;border-radius:10px;font-size:13.5px;max-width:92%}' +
+    '#pecosRoot .pe-msg.me{align-self:flex-end;background:var(--accent-bg);border:1px solid var(--accent)}' +
+    '#pecosRoot .pe-msg.bot{align-self:flex-start;background:var(--surface-1);border:1px solid var(--border)}' +
+    '#pecosRoot .pe-msg table{border-collapse:collapse;margin:4px 0}#pecosRoot .pe-msg td{padding:1px 12px 1px 0}' +
+    '#pecosRoot .pe-kap{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:2px 0 8px}#pecosRoot .pe-kap input{width:150px}' +
+    '#pecosRoot .pe-why{margin-top:8px;font-size:12.5px;border-top:1px dashed var(--border);padding-top:6px}#pecosRoot .pe-why summary{cursor:pointer;color:var(--accent-text)}#pecosRoot .pe-why p{margin:6px 0}' +
+    '#pecosRoot .pe-form{display:flex;gap:8px}' +
+    '#pecosRoot .pe-form input{flex:1;min-width:0;background:var(--surface-1);color:var(--text);border:1px solid var(--border-strong);border-radius:9px;padding:9px 11px;font:inherit;font-size:14px}' +
+    '#pecosRoot .pe-form input:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}' +
+    '#pecosRoot .pe-form button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:9px 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}' +
+    '#pecosRoot .pe-mic{background:var(--surface-1);color:var(--text);border:1px solid var(--border-strong);border-radius:9px;width:42px;font-size:17px;cursor:pointer}' +
+    '#pecosRoot .pe-mic.on{background:var(--red-bg);border-color:var(--red);color:var(--red)}#pecosRoot .pe-mic:disabled{opacity:.45;cursor:not-allowed}' +
+    '#pecosRoot .pe-voice{margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--amber-bg);border:1px solid var(--amber);font-size:13px}' +
+    '#pecosRoot .pe-voice button{margin:6px 8px 0 0;background:var(--surface-1);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}' +
+    '#pecosRoot .pe-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}' +
+    '#pecosRoot .pe-chips button{background:var(--surface-1);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:4px 11px;font:inherit;font-size:12.5px;cursor:pointer}' +
+    '#pecosRoot .pe-chips button:hover{border-color:var(--accent)}' +
     '@media (max-width:640px){#pecosRoot .pe-grid{grid-template-columns:1fr}#pecosRoot canvas{height:420px}}';
 
   function build(rootEl) {
@@ -59,7 +78,7 @@
       '<div class="card"><h2>Example: the Pecos model</h2>' +
       '<p class="muted">A ready-made example, to see how a model can be looked at on a map. Pick a site to zoom to it, or click a subbasin to see its land use.</p>' +
       '<div class="pe-note"><b>Prototype.</b> The sites are the <b>centres of the model’s channel segments</b>, not the points of any real permit, and which sites to study is not decided. ' +
-      'The land use is the one the model uses (one map; the year of its source is not recorded). No result of a model run is shown here yet.</div>' +
+      'The land use is the one the model uses (one map; the year of its source is not recorded). The results come from 14 runs of the model with a release of treated produced water: <b>flow only</b> (no salts yet), a developer build of the model. Ask in the chat below.</div>' +
       '<div class="pe-grid"><div><div id="peSites"></div>' +
       '<label class="pe-tog"><input type="checkbox" id="peLU" checked><span>Land use of the model</span></label>' +
       '<label class="pe-tog"><input type="checkbox" id="peSB" checked><span>Subbasin outlines</span></label>' +
@@ -67,7 +86,9 @@
       '<div><div class="pe-wrap"><canvas id="peCanvas" tabindex="0" role="application" aria-label="Map of the Pecos model. Arrow keys move the map, plus and minus zoom."></canvas>' +
       '<div class="pe-zoom"><button type="button" id="peIn" aria-label="Zoom in">+</button><button type="button" id="peOut" aria-label="Zoom out">−</button></div></div>' +
       '<div class="pe-leg" id="peLeg"></div></div></div>' +
-      '<div class="pe-info" id="peInfo" aria-live="polite"></div></div>';
+      '<div class="pe-info" id="peInfo" aria-live="polite"></div><div id="peChat"></div></div>' +
+      '<div class="card" id="peEffects" style="margin-top:14px"></div>' +
+      '<div class="card" id="peCutB" style="margin-top:14px"></div>';
 
     S.D = D; S.cv = document.getElementById('peCanvas'); S.ctx = S.cv.getContext('2d');
     S.view = { lon: -102.6, lat: 31.0, z: 6 }; S.sel = null; S.selSub = null; S.tiles = {}; S.pts = {};
@@ -79,7 +100,7 @@
     });
     S.bb = D.subbasins.reduce(function (a, s) { return [Math.min(a[0], s.bb[0]), Math.min(a[1], s.bb[1]), Math.max(a[2], s.bb[2]), Math.max(a[3], s.bb[3])]; }, [1e9, 1e9, -1e9, -1e9]);
 
-    var col = { dam: '#e3b04b', site: '#f395b8', ref: '#9ca2aa' };
+    var col = { dam: '#e3b04b', site: '#f395b8', ref: '#9ca2aa', gauge: '#7ee0a0' };
     var list = document.getElementById('peSites');
     var whole = el('button', { type: 'button', 'class': 'pe-site' }, 'Whole watershed'); whole.onclick = function () { select(null); fit(true); }; list.appendChild(whole);
     D.sites.forEach(function (s, i) {
@@ -95,6 +116,24 @@
     document.getElementById('peIn').onclick = function () { fly(S.view.lon, S.view.lat, S.view.z + 1); };
     document.getElementById('peOut').onclick = function () { fly(S.view.lon, S.view.lat, S.view.z - 1); };
     wire();
+    S.api = {
+      sites: D.sites, classes: D.classes,
+      site: function (i) { select(i); fly(D.sites[i].lon, D.sites[i].lat, 12); },
+      whole: function () { select(null); fit(true); },
+      annotate: function (list) { S.notes = list && list.length ? list : null; draw(); },
+      subbasinById: function (id) { return D.subbasins.filter(function (s) { return s.id === id; })[0]; },
+      subbasinAt: function (lon, lat) {
+        return D.subbasins.filter(function (s) { return lon >= s.bb[0] && lon <= s.bb[2] && lat >= s.bb[1] && lat <= s.bb[3] && s.rings.some(function (r) { return inRing(r, lon, lat); }); })[0];
+      },
+      subbasin: function (id) {
+        var s = S.api.subbasinById(id); if (!s) return;
+        S.touched = 1; S.sel = null; S.notes = null; D.sites.forEach(function (x) { x.btn.setAttribute('aria-pressed', 'false'); });
+        S.selSub = s; info(); fly((s.bb[0] + s.bb[2]) / 2, (s.bb[1] + s.bb[3]) / 2, 9.5);
+      }
+    };
+    if (root.PecosChat) root.PecosChat.mount(document.getElementById('peChat'), S.api);
+    if (root.PecosEffects) root.PecosEffects.mount(document.getElementById('peEffects'));
+    if (root.PecosCutB) root.PecosCutB.mount(document.getElementById('peCutB'));
     new (root.ResizeObserver || function () { return { observe: function () {} }; })(function () { size(); if (S.touched) draw(); else fit(false); }).observe(S.cv);
     size(); fit(false); info();
   }
@@ -159,14 +198,24 @@
     ctx.lineWidth = 2.5; ctx.strokeStyle = '#6fd3ec'; ctx.beginPath();
     D.river.forEach(function (p, i) { var q = toScreen(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
     ctx.stroke();
-    var col = { dam: '#e3b04b', site: '#f395b8', ref: '#9ca2aa' };
+    var col = { dam: '#e3b04b', site: '#f395b8', ref: '#9ca2aa', gauge: '#7ee0a0' };
     D.sites.forEach(function (s, i) {
-      var q = toScreen(s.lon, s.lat), r = s.kind === 'site' ? 11 : 6;
+      var q = toScreen(s.lon, s.lat), r = s.kind === 'site' ? 11 : (s.kind === 'gauge' ? 5 : 6);
       S.pts[i] = q;
       if (S.sel === i) { ctx.beginPath(); ctx.arc(q[0], q[1], r + 6, 0, 7); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }
       ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 7); ctx.fillStyle = col[s.kind]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#0b0c0e'; ctx.stroke();
       if (s.tag) { ctx.fillStyle = '#0b0c0e'; ctx.font = '700 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s.tag, q[0], q[1] + 0.5); }
     });
+    if (S.notes) {                                                       // labels of a result (from the chat): value next to the point of the river
+      ctx.font = '700 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      S.notes.forEach(function (n, i) {
+        var pt = D.river[81 - n.channel]; if (!pt) return;
+        var q = toScreen(pt[0], pt[1]), w = ctx.measureText(n.text).width + 12, x = q[0] + 12, y = q[1] - 16 - (i % 2) * 18;
+        ctx.beginPath(); ctx.arc(q[0], q[1], 4, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+        ctx.fillStyle = 'rgba(11,12,14,0.88)'; ctx.fillRect(x - 6, y - 10, w, 20); ctx.strokeStyle = '#6fd3ec'; ctx.lineWidth = 1; ctx.strokeRect(x - 6, y - 10, w, 20);
+        ctx.fillStyle = '#fff'; ctx.fillText(n.text, x, y + 0.5);
+      });
+    }
     ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'rgba(233,235,238,0.85)';
     var cap = sat ? 'Imagery: USGS The National Map  |  positions: Pecos model' : 'Positions: Pecos model (WGS84)';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(11,12,14,0.85)'; ctx.strokeText(cap, S.w - 8, S.h - 7); ctx.fillText(cap, S.w - 8, S.h - 7);
@@ -193,7 +242,7 @@
   }
 
   function select(i) {
-    S.touched = 1; S.sel = i; S.selSub = null;
+    S.touched = 1; S.sel = i; S.selSub = null; S.notes = null;
     S.D.sites.forEach(function (s, k) { s.btn.setAttribute('aria-pressed', k === i ? 'true' : 'false'); });
     info(); draw();
   }

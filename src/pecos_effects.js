@@ -1,0 +1,164 @@
+/* "Effects on the river": what a release of treated produced water does to the flow along the Pecos, from the daily flows of the runs (2003-2009).
+ *
+ * Four views, all as the DIFFERENCE between a run and the same model without a release (window.PECOS_EFFECTS, made by bench/make_pecos_effects.py):
+ *  1. how much of the release is still in the river, point by point along the 400 km;   2. the flow-duration curve with and without it, at one point (low flows especially);
+ *  3. which site raises the low flow where (A, B or C, same volume);   4. the month-by-month change at one point.
+ * Flow only; developer build of the model; the model's own flows are higher than the gauges' (said on the card), so changes are given in m3/s. No library: SVG made here. */
+(function (root) {
+  'use strict';
+  var MGD = 0.0438126, built = false, E, R, NS = 'http://www.w3.org/2000/svg';
+  var MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  var CSS = '#peEffects .ef-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:8px 0;font-size:13px}#peEffects .ef-row label{display:flex;gap:6px;align-items:center;color:var(--muted)}' +
+    '#peEffects select{font:inherit;font-size:13px;background:var(--surface-1);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;padding:5px 8px;max-width:100%}' +
+    '#peEffects .ef-h{font-weight:700;margin:16px 0 2px}#peEffects .ef-k{font-size:12.5px}' +
+    '#peEffects svg{width:100%;height:auto;display:block;max-width:760px}' +
+    '#peEffects .ef-ax{stroke:var(--border-strong);stroke-width:1;fill:none}#peEffects .ef-grid{stroke:var(--border);stroke-width:1;stroke-dasharray:2 4}' +
+    '#peEffects .ef-t{fill:var(--muted);font-size:11px}#peEffects .ef-tx{fill:var(--text);font-size:11.5px}' +
+    '#peEffects .ef-base{stroke:var(--muted);stroke-width:2;fill:none}#peEffects .ef-run{stroke:var(--accent);stroke-width:2.5;fill:none}' +
+    '#peEffects .ef-rel{stroke:var(--amber);stroke-width:2;stroke-dasharray:6 4;fill:none}' +
+    '#peEffects .ef-dot{fill:var(--accent);stroke:var(--surface);stroke-width:2}#peEffects .ef-bar{fill:var(--accent)}#peEffects .ef-neg{fill:var(--red)}' +
+    '#peEffects table{border-collapse:collapse;font-size:12.5px;margin:6px 0}#peEffects td,#peEffects th{padding:3px 9px;text-align:right;font-weight:400;border-bottom:1px solid var(--border)}' +
+    '#peEffects td:first-child,#peEffects th:first-child{text-align:left}#peEffects th{color:var(--muted);font-size:12px}' +
+    '#peEffects details{margin-top:4px;font-size:12.5px}#peEffects summary{cursor:pointer;color:var(--accent-text)}';
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function f(x, d) { return Number(x).toFixed(d == null ? 3 : d); }
+  function sg(x, d) { return (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d == null ? 3 : d); }
+  function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+  function txt(parent, x, y, s, cls, anchor) { var t = el('text', { x: x, y: y, 'class': cls || 'ef-t', 'text-anchor': anchor || 'middle' }, parent); t.textContent = s; return t; }
+  function ticks(max, n) { var step = max / n, mag = Math.pow(10, Math.floor(Math.log10(step))), r = step / mag; step = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * mag; var o = []; for (var v = 0; v <= max + 1e-9; v += step) o.push(v); return o; }
+
+  function runInfo(id) { return R.filter(function (r) { return r.id === id; })[0]; }
+  function label(r) { return Object.keys(r.mgd).join('+') + ' · ' + (Object.keys(r.mgd).length > 1 ? Object.keys(r.mgd).map(function (k) { return r.mgd[k]; }).join('+') : r.mgd[Object.keys(r.mgd)[0]]) + ' MGD · ' + ({ all: 'all year', dry2003: 'dry year 2003 only', summer: 'June to September' }[r.schedule] || r.schedule); }
+  function meanFrac(r) { return r.schedule === 'dry2003' ? 365 / 2557 : r.schedule === 'summer' ? 122 / 365 : 1; }   // share of the days of 2003-2009 on which the release is on
+  function releaseUp(r, ch) {                                                                                  // mean release (m3/s over the window) of the sites at or above channel ch
+    var t = 0; Object.keys(r.mgd).forEach(function (k) { if (r.site_channels[k] >= ch) t += r.mgd[k] * MGD * meanFrac(r); }); return t;
+  }
+  function find(sites, vol) {
+    return R.filter(function (r) { var ks = Object.keys(r.mgd).sort().join(''); return r.schedule === 'all' && ks === sites && Object.keys(r.mgd).every(function (k) { return Math.abs(r.mgd[k] - vol) < 0.005; }); })[0];
+  }
+
+  /* 1. profile along the river */
+  function profile(box, r) {
+    var run = E.runs[r.id], pts = E.points, W = 700, H = 250, L = 52, Rr = 20, T = 14, B = 44, kmMax = 400, ymax = 0;
+    var base = pts.map(function (p) { return run[p.channel].mean - E.base[p.channel].mean; }), rel = pts.map(function (p) { return releaseUp(r, p.channel); });
+    ymax = Math.max.apply(null, rel.concat(base)) * 1.15 || 1;
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Change in mean flow along the river' }), X = function (k) { return L + k / kmMax * (W - L - Rr); }, Y = function (v) { return T + (1 - v / ymax) * (H - T - B); };
+    ticks(ymax, 4).forEach(function (v) { el('line', { x1: L, x2: W - Rr, y1: Y(v), y2: Y(v), 'class': 'ef-grid' }, svg); txt(svg, L - 6, Y(v) + 4, f(v, v < 1 ? 2 : 1), 'ef-t', 'end'); });
+    [0, 100, 200, 300, 400].forEach(function (k) { txt(svg, X(k), H - B + 16, k + ' km', 'ef-t'); });
+    el('line', { x1: L, x2: W - Rr, y1: Y(0), y2: Y(0), 'class': 'ef-ax' }, svg);
+    var d = '', s = ''; pts.forEach(function (p, i) { d += (i ? 'L' : 'M') + X(p.km) + ' ' + Y(base[i]) + ' '; s += (i ? 'L' + X(p.km) + ' ' + Y(rel[i - 1]) + ' ' : 'M' + X(p.km) + ' ' + Y(rel[i]) + ' ') + 'L' + X(p.km) + ' ' + Y(rel[i]) + ' '; });
+    el('path', { d: s, 'class': 'ef-rel' }, svg);
+    el('path', { d: d, 'class': 'ef-run' }, svg);
+    pts.forEach(function (p, i) {
+      var c = el('circle', { cx: X(p.km), cy: Y(base[i]), r: 5, 'class': 'ef-dot' }, svg); var t = el('title', {}, c);
+      t.textContent = p.name + ' (km ' + p.km + '): ' + sg(base[i]) + ' m³/s of ' + f(rel[i]) + ' released upstream';
+      if (p.channel === 2) return;                                                                          // near Langtry: too close to the mouth to label
+      if (p.kind === 'site' || p.kind === 'ref' || p.kind === 'dam') txt(svg, X(p.km), H - B + 30, p.name.replace(/ \(.*$/, '').replace('Mouth at the Rio Grande', 'Mouth').replace('Red Bluff outflow', 'Dam'), 'ef-t', p.channel === 81 ? 'end' : p.channel === 80 ? 'start' : p.channel === 1 ? 'end' : 'middle');
+    });
+    txt(svg, L + 4, T + 10, 'm³/s', 'ef-t', 'start');
+    box.appendChild(svg);
+    var leg = document.createElement('div'); leg.className = 'ef-k muted';
+    leg.innerHTML = '<span style="color:var(--accent)">&#9632;</span> change in mean flow, ' + esc(r.id) + ' &nbsp; <span style="color:var(--amber)">&#9632;</span> mean release upstream of the point (dashed). The gap between them is water that does not stay in the river.';
+    box.appendChild(leg);
+    var tb = '<details><summary>Show the numbers</summary><table><tr><th>point</th><th>km</th><th>change in mean flow</th><th>released upstream</th><th>share still in the river</th></tr>' + pts.map(function (p, i) {
+      return '<tr><td>' + esc(p.name) + '</td><td>' + p.km + '</td><td>' + sg(base[i]) + '</td><td>' + (rel[i] ? f(rel[i]) : '—') + '</td><td>' + (rel[i] ? Math.round(base[i] / rel[i] * 100) + ' %' : '—') + '</td></tr>'; }).join('') + '</table></details>';
+    box.insertAdjacentHTML('beforeend', tb);
+  }
+
+  /* 2. flow-duration curve at one point */
+  function fdc(box, r, ch) {
+    var ex = E.exceed, b = E.base[ch].fdc, s = E.runs[r.id][ch].fdc, W = 700, H = 260, L = 52, Rr = 20, T = 14, B = 40;
+    var lo = Math.floor(Math.log10(Math.max(0.01, Math.min.apply(null, b.concat(s))))), hi = Math.ceil(Math.log10(Math.max.apply(null, b.concat(s))));
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Flow duration curve with and without the release' }), X = function (p) { return L + p / 100 * (W - L - Rr); }, Y = function (v) { return T + (1 - (Math.log10(Math.max(v, 0.01)) - lo) / (hi - lo)) * (H - T - B); };
+    for (var k = lo; k <= hi; k++) { el('line', { x1: L, x2: W - Rr, y1: Y(Math.pow(10, k)), y2: Y(Math.pow(10, k)), 'class': 'ef-grid' }, svg); txt(svg, L - 6, Y(Math.pow(10, k)) + 4, String(Math.pow(10, k)), 'ef-t', 'end'); }
+    [0, 25, 50, 75, 100].forEach(function (p) { txt(svg, X(p), H - B + 16, p + ' %', 'ef-t'); });
+    txt(svg, (L + W - Rr) / 2, H - 6, 'share of days on which the flow is exceeded (low flows on the right)', 'ef-t');
+    var line = function (arr, cls) { return el('path', { d: arr.map(function (v, i) { return (i ? 'L' : 'M') + X(ex[i]) + ' ' + Y(v); }).join(' '), 'class': cls }, svg); };
+    line(b, 'ef-base'); line(s, 'ef-run');
+    ex.forEach(function (p, i) { var c = el('circle', { cx: X(p), cy: Y(s[i]), r: 3.5, 'class': 'ef-dot' }, svg); el('title', {}, c).textContent = p + ' % of days: without ' + f(b[i]) + ', with ' + f(s[i]) + ' m³/s'; });
+    txt(svg, L + 4, T + 10, 'm³/s (log scale)', 'ef-t', 'start');
+    box.appendChild(svg);
+    var leg = document.createElement('div'); leg.className = 'ef-k muted';
+    leg.innerHTML = '<span>&#9632;</span> without the release &nbsp; <span style="color:var(--accent)">&#9632;</span> with it (' + esc(r.id) + ')'; box.appendChild(leg);
+    var rows = [[50, 4, 'median flow'], [75, 5, 'flow exceeded 75 % of days'], [90, 6, 'low flow, exceeded 90 % of days'], [95, 7, 'exceeded 95 % of days'], [99, 8, 'exceeded 99 % of days (driest)']];
+    box.insertAdjacentHTML('beforeend', '<table><tr><th></th><th>without</th><th>with</th><th>change</th></tr>' + rows.map(function (q) {
+      return '<tr><td>' + q[2] + '</td><td>' + f(b[q[1]]) + '</td><td>' + f(s[q[1]]) + '</td><td>' + sg(s[q[1]] - b[q[1]]) + ' m³/s (' + sg((s[q[1]] / b[q[1]] - 1) * 100, 0) + ' %)</td></tr>'; }).join('') + '</table>');
+  }
+
+  /* 3. which site raises the low flow where */
+  function compare(box, vol, metric) {
+    var idx = { low: 6, median: 4, mean: -1 }[metric], sites = ['A', 'B', 'C'], pts = E.points, col = {};
+    var rows = sites.map(function (g) {
+      var r = find(g, vol); if (!r) return null;
+      var vals = pts.map(function (p) {
+        var rel = releaseUp(r, p.channel); if (!rel) return null;
+        var a = idx < 0 ? E.runs[r.id][p.channel].mean - E.base[p.channel].mean : E.runs[r.id][p.channel].fdc[idx] - E.base[p.channel].fdc[idx];
+        return a;
+      });
+      vals.forEach(function (v, i) { if (v != null) col[i] = Math.max(col[i] || 0, v); });
+      return { g: g, r: r, vals: vals };
+    }).filter(Boolean);
+    if (!rows.length) { box.innerHTML = '<div class="muted">No run for this volume.</div>'; return; }
+    var h = '<table><tr><th>release at</th>' + pts.map(function (p) { return '<th title="' + esc(p.name) + '">' + esc(p.name.replace(/^USGS /, '').replace(/ \(.*$/, '').replace('Mouth at the Rio Grande', 'Mouth').replace('Red Bluff outflow', 'Dam')) + '<br>km ' + p.km + '</th>'; }).join('') + '</tr>';
+    rows.forEach(function (x) {
+      h += '<tr><td>site ' + x.g + ' · ' + vol + ' MGD</td>' + x.vals.map(function (v, i) {
+        if (v == null) return '<td class="muted">—</td>';
+        var a = col[i] ? Math.max(0, v / col[i]) : 0;
+        return '<td style="background:rgba(10,127,157,' + (0.08 + 0.4 * a).toFixed(2) + ')"' + (v >= col[i] - 1e-9 ? ' class="ef-best"' : '') + '>' + sg(v) + '</td>'; }).join('') + '</tr>';
+    });
+    box.innerHTML = h + '</table><div class="ef-k muted">Change in ' + { low: 'the low flow (exceeded 90 % of days)', median: 'the median flow', mean: 'the mean flow' }[metric] + ', m³/s, with the same volume released at each site on its own. A dash means the point is upstream of the release. The darkest cell of a column is the site that raises it most.</div>';
+  }
+
+  /* 4. month by month */
+  function seasons(box, r, ch) {
+    var a = E.runs[r.id][ch].month, b = E.base[ch].month, d = a.map(function (v, i) { return v - b[i]; }), mx = Math.max.apply(null, d.map(Math.abs)) * 1.15 || 1, W = 700, H = 200, L = 52, Rr = 20, T = 12, B = 30;
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Change in monthly mean flow' }), Y = function (v) { return T + (1 - (v + mx) / (2 * mx)) * (H - T - B); }, bw = (W - L - Rr) / 12;
+    ticks(mx, 3).forEach(function (v) { [v, -v].forEach(function (u) { el('line', { x1: L, x2: W - Rr, y1: Y(u), y2: Y(u), 'class': 'ef-grid' }, svg); txt(svg, L - 6, Y(u) + 4, f(u, u < 1 ? 2 : 1), 'ef-t', 'end'); }); });
+    el('line', { x1: L, x2: W - Rr, y1: Y(0), y2: Y(0), 'class': 'ef-ax' }, svg);
+    d.forEach(function (v, i) {
+      var x = L + i * bw + bw * 0.15, y = Y(Math.max(v, 0)), h = Math.abs(Y(v) - Y(0)), rc = el('rect', { x: x, y: y, width: bw * 0.7, height: Math.max(h, 0.5), 'class': v >= 0 ? 'ef-bar' : 'ef-neg' }, svg);
+      el('title', {}, rc).textContent = MONTHS[i] + ' (month ' + (i + 1) + '): ' + sg(v) + ' m³/s (without ' + f(b[i]) + ', with ' + f(a[i]) + ')'; txt(svg, x + bw * 0.35, H - 10, MONTHS[i], 'ef-t');
+    });
+    txt(svg, L + 4, T + 8, 'm³/s', 'ef-t', 'start');
+    box.appendChild(svg);
+  }
+
+  function observedNote() {
+    var G = (root.PECOS_RESULTS && root.PECOS_RESULTS.runs) || [], names = { '08412500': ['Orla', 79], '08437710': ['Grandfalls', 57], '08446500': ['Girvin', 43], '08447000': ['Sheffield', 23] }, seen = {}, out = [];
+    G.forEach(function (r) { r.gauges.forEach(function (g) { if (!seen[g.site_no]) { seen[g.site_no] = g; } }); });
+    Object.keys(names).forEach(function (k) { var g = seen[k]; if (g) out.push(names[k][0] + ': model ' + f(E.base[names[k][1]].fdc[4], 2) + ', gauge ' + f(g.obs_median_m3s, 2)); });
+    return out.join(' · ');
+  }
+
+  function build(host) {
+    var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    var opts = R.map(function (r) { return '<option value="' + r.id + '">' + esc(label(r)) + '</option>'; }).join('');
+    var popts = E.points.map(function (p) { return '<option value="' + p.channel + '"' + (p.channel === 43 ? ' selected' : '') + '>' + esc(p.name) + ' (km ' + p.km + ')</option>'; }).join('');
+    host.innerHTML = '<h2>Effects on the river</h2>' +
+      '<p class="muted">What a release does to the flow along the Pecos, from the <b>daily flows of the runs</b> (2003–2009): each view is the run minus the same model without a release. ' +
+      'Flow only (no salts yet) and a developer build of the model. <b>This page shows runs that were already made; it does not run the model.</b></p>' +
+      '<div class="pe-note"><b>Read changes in m³/s, not in percent.</b> The model’s own flows are higher than the gauges’ in these years (median flow, m³/s — ' + esc(observedNote()) + '; Grandfalls and Sheffield gauges: 2007–2009 only). ' +
+      'A percentage of the model’s flow would understate the effect on the real river; the shares of the observed river are in the chat answers.</div>' +
+      '<div class="ef-row"><label>Run <select id="efRun">' + opts + '</select></label><label>Point for views 2 and 4 <select id="efPt">' + popts + '</select></label></div>' +
+      '<div class="ef-h">1. How much of the release is still in the river</div><div id="ef1"></div>' +
+      '<div class="ef-h">2. The flow-duration curve at the chosen point</div><div id="ef2"></div>' +
+      '<div class="ef-h">3. Which site raises the flow where</div><div class="ef-row"><label>Volume <select id="efVol"><option>4.2</option><option selected>10</option><option>25</option></select></label>' +
+      '<label>Flow <select id="efMet"><option value="low" selected>low flow (exceeded 90 % of days)</option><option value="median">median flow</option><option value="mean">mean flow</option></select></label></div><div id="ef3"></div>' +
+      '<div class="ef-h">4. Month by month at the chosen point</div><div id="ef4"></div>';
+    var $ = function (id) { return document.getElementById(id); };
+    function render() {
+      var r = runInfo($('efRun').value), ch = $('efPt').value;
+      ['ef1', 'ef2', 'ef4'].forEach(function (i) { $(i).innerHTML = ''; });
+      profile($('ef1'), r); fdc($('ef2'), r, ch); seasons($('ef4'), r, ch); compare($('ef3'), parseFloat($('efVol').value), $('efMet').value);
+    }
+    ['efRun', 'efPt', 'efVol', 'efMet'].forEach(function (id) { $(id).onchange = render; });
+    $('efRun').value = 'R_A_10';
+    render(); built = true;
+  }
+
+  root.PecosEffects = {
+    mount: function (host) { E = root.PECOS_EFFECTS; R = root.PECOS_RESULTS && root.PECOS_RESULTS.runs; if (!E || !R || !host) return; build(host); },
+    show: function (id) { var s = document.getElementById('efRun'); if (built && s && runInfo(id)) { s.value = id; s.onchange(); } }
+  };
+})(typeof window !== 'undefined' ? window : this);

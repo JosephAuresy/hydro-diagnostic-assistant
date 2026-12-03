@@ -1,0 +1,452 @@
+/* Typed questions for the Pecos example: a small, fixed grammar (no language model, nothing sent anywhere).
+ *
+ * parse(text) turns an English sentence into {intent, site, sites[], reads[], volume_mgd, period, subbasin, missing[], assumed[]}. It is a pure function.
+ * mount(el, api) shows the chat under the map. The page repeats what it understood, ASKS when a piece is missing (which site, how much), and DECLINES when no run
+ * exists for the request. Numbers come only from window.PECOS_RESULTS (made by bench/make_pecos_results.py from the finished runs); a request with no run behind it is
+ * declined and the runs that exist are listed. A language model could later turn free text into the same object; it would still not produce any number. */
+(function (root) {
+  'use strict';
+  var MGD = 0.0438126;                                   // m3/s in one million gallons per day
+  var PERIODS = { all: 'all year, every year', dry2003: 'the dry year 2003 only', summer: 'June to September only' };
+  var EXAMPLES = ['Release 4.2 MGD at site A', 'What happens at Pecos if we release 10 MGD at Orla?', 'Compare sites A, B and C at 10 MGD', 'Release 10 MGD at site A in June to September',
+                  'Release 4.2 MGD at A, B and C', 'How much reaches the Rio Grande from site B at 25 MGD?', 'Which runs are there?', 'What is the land use of subbasin 95?'];
+  var READ_KEY = { A: 'A_Orla', B: 'B_Pecos', C: 'C_Girvin', dam: 'RedBluff', sheffield: 'Sheffield', mouth: 'mouth' };
+  function RUNS() { return (root.PECOS_RESULTS && root.PECOS_RESULTS.runs) || []; }
+  function runKey(r) { return Object.keys(r.mgd).sort().join(''); }
+  function findRun(sites, vol, period) {                 // the run with exactly these sites, each releasing `vol` MGD, on this schedule
+    return RUNS().filter(function (r) { return runKey(r) === sites.slice().sort().join('') && r.schedule === period && Object.keys(r.mgd).every(function (k) { return Math.abs(r.mgd[k] - vol) < 0.005; }); })[0];
+  }
+  function volumesFor(sites, period) {
+    return RUNS().filter(function (r) { return runKey(r) === sites.slice().sort().join('') && r.schedule === period; }).map(function (r) { return r.mgd[Object.keys(r.mgd)[0]]; }).sort(function (a, b) { return a - b; });
+  }
+  var SITE_PATTERNS = [                                  // tag: A, B, C, or a key of the reference points
+    ['A', /\bsite\s*a\b|\borla\b|\bsalt creek\b/g], ['B', /\bsite\s*b\b|\bbarstow\b|\bpecos\b(?!\s*(river|model|watershed|basin|case|example))/g],
+    ['C', /\bsite\s*c\b|\bgirvin\b/g], ['dam', /\bred bluff\b|\bthe dam\b|\bdam\b/g], ['sheffield', /\bsheffield\b/g], ['mouth', /\brio grande\b|\bmouth\b/g]];
+
+  function norm(s) { return ' ' + String(s).toLowerCase().replace(/[,;:!?()"]/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ') + ' '; }
+  function mentions(t) {
+    var out = [];
+    SITE_PATTERNS.forEach(function (sp) { var re = new RegExp(sp[1].source, 'g'), m; while ((m = re.exec(t))) out.push({ tag: sp[0], at: m.index }); });
+    out.sort(function (a, b) { return a.at - b.at; });
+    return out.filter(function (m, i) { return i === 0 || m.tag !== out[i - 1].tag; });
+  }
+  function number(t, units) {                            // [value, unit] for the first "number unit" found
+    var re = /(\d+(?:\.\d+)?)\s*(mgd|mgal\/d|million gallons(?: per day| a day| daily)?|m3\/s|m\^3\/s|m³\/s|cms|cubic met(?:er|re)s? per second)/, m = re.exec(t);
+    if (!m) return null;
+    return [parseFloat(m[1]), /mgd|mgal|million/.test(m[2]) ? 'mgd' : 'm3s'];
+  }
+
+  function parse(text, ctx) {
+    var raw = String(text || '').slice(0, 300).replace(/\b(?:sites?\s+)?([ABC])\b(?![.'\u2019-])/g, 'site $1'), t = norm(raw), out = { intent: 'help', site: null, sites: [], reads: [], volume_mgd: null, volume_note: '', period: null, subbasin: null, missing: [], assumed: [], units: null };
+    var ms = mentions(t), vol = number(t, true);
+    var sb = /sub-?basins?\s*#?\s*(\d{1,4})/.exec(t);
+    if (sb) out.subbasin = parseInt(sb[1], 10);
+    out.volume_mgd = vol ? (vol[1] === 'mgd' ? vol[0] : vol[0] / MGD) : null;
+    out.units = vol;
+    if (/\bdry year\b|\bdrought\b|\b2003\b/.test(t)) out.period = 'dry2003';
+    else if (/\bjune\b.*\bsep|\bjun\b.*\bsep|\bsummer\b/.test(t)) out.period = 'summer';
+    else if (/\ball years\b|\bwhole record\b|\bevery year\b|\bfull record\b|\bentire\b/.test(t)) out.period = 'all';
+
+    var verb = /\b(release|discharg|inject|put|add|place|dump)\w*/.exec(t), vAt = verb ? verb.index : -1;
+    var tags = ms.map(function (m) { return m.tag; });
+    if (ms.length) {
+      var rel = null;
+      if (vAt >= 0) rel = ms.filter(function (m) { return m.at > vAt; })[0] || ms[0];
+      else if (ms.length === 1 && !/happens at|reaches|arrives|flow at|downstream/.test(t)) rel = ms[0];
+      var fm = /\bfrom\b/.exec(t);                                                      // "how much reaches the Rio Grande from site B": the site after "from" is the release
+      if (!rel && fm) rel = ms.filter(function (m) { return m.at > fm.index && ['A', 'B', 'C'].indexOf(m.tag) >= 0; })[0] || null;
+      out.site = rel ? rel.tag : null;
+      out.reads = ms.filter(function (m) { return m !== rel; }).map(function (m) { return m.tag; });
+      var after = vAt >= 0 ? ms.filter(function (m) { return m.at > vAt; }) : [];                // "release 4.2 MGD at A, B and C": several release sites, nothing read
+      if (rel && after.length > 1 && after.every(function (m) { return ['A', 'B', 'C'].indexOf(m.tag) >= 0; }) && !/happens|reaches|arrives|flow at|downstream|how much/.test(t)) {
+        out.sites = after.map(function (m) { return m.tag; }); out.reads = [];
+      } else if (rel) out.sites = [rel.tag];
+    }
+    if (/\b(which|what|list|show|available)\b.*\b(runs?|scenarios?|simulations?)\b|\bwhat can i (ask|run|try)\b/.test(t)) out.intent = 'runs';
+    else if (/\b(convert|how much is|in m3\/s|in mgd|equals?|equivalent)\b/.test(t) && vol) out.intent = 'units';
+    else if (/\bland ?use\b|\bland ?cover\b|\bcrops?\b|\bcropland\b|\bshrub\b|\brange\b|\bpasture\b|\bforest\b|\burban\b/.test(t)) out.intent = 'landuse';
+    else if (/\bcompare\b|\bversus\b|\bvs\b|\bwhich site\b|\bbest site\b/.test(t)) out.intent = 'compare';
+    else if (/\b(release|discharg|inject|put|add|place|what happens|effect|impact|downstream|reaches|how much water|dry year|drought|june|summer)\w*/.test(t) || (vol && out.site)) out.intent = 'release';
+    else if (/\bwhere\b|\blocate\b|\bshow\b|\bzoom\b|\bgo to\b|\bfind\b|\bmap\b/.test(t) && ms.length) out.intent = 'where';
+    if (out.intent === 'where' && !ms.length) out.intent = 'help';
+
+    if (out.intent === 'release') {
+      if (!out.site || out.sites.some(function (g) { return ['A', 'B', 'C'].indexOf(g) < 0; })) out.missing.push('site');
+      if (out.volume_mgd == null) out.missing.push('volume');
+      if (out.period == null) { out.period = 'all'; out.assumed.push('no schedule given, so a release on every day'); }
+    }
+    if (out.intent === 'compare') {
+      out.compare = tags.filter(function (g) { return ['A', 'B', 'C'].indexOf(g) >= 0; });
+      if (out.compare.length < 2) { out.compare = ['A', 'B', 'C']; out.assumed.push('sites A, B and C'); }
+      if (out.volume_mgd == null) out.missing.push('volume');
+      if (out.period == null) { out.period = 'all'; out.assumed.push('no schedule given, so a release on every day'); }
+    }
+    if (out.intent === 'where') out.site = out.site || ms[0].tag;
+    if (out.intent === 'landuse' && out.subbasin == null && ms.length) out.site = out.site || ms[0].tag;
+    return out;
+  }
+
+  /* what a speech model often writes for these words -> the words of the grammar. Domain-specific on purpose. */
+  var NUMS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, 'twenty five': 25, 'twenty-five': 25, thirty: 30, fifty: 50 };
+  function fixSpeech(s) {
+    var t = ' ' + String(s).toLowerCase().replace(/\s+/g, ' ') + ' ';
+    t = t.replace(/\b(m\.? ?g\.? ?d\.?|mg d|mg\/d|million gallons? (?:per|a) day|million gallons daily)\b/g, 'mgd')
+         .replace(/\b(cubic met(?:er|re)s? per second|meters? cubed per second|cubic m per second)\b/g, 'm3/s')
+         .replace(/\b(sight|side|cite|sit)\s+(a|be|bee|b|see|sea|c|ay)\b/g, function (m, w, x) { return 'site ' + ({ be: 'b', bee: 'b', see: 'c', sea: 'c', ay: 'a' }[x] || x); })
+         .replace(/\b(gervin|girvan|girvin|gerwin|kervin|girwin)\b/g, 'girvin').replace(/\bbar stow\b|\bbars toe\b|\bbarstow\b/g, 'barstow')
+         .replace(/\b(\w+) point (\w+)\b/g, function (m, a, b) { return (NUMS[a] != null && NUMS[b] != null) ? NUMS[a] + '.' + NUMS[b] : m; })
+         .replace(/\btwenty[- ]five\b/g, '25').replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|fifty)\b(?=\s*(mgd|m3\/s|cms))/g, function (w) { return NUMS[w]; });
+    return t.trim();
+  }
+
+  function fmtVol(mgd) { return (Math.round(mgd * 100) / 100) + ' MGD (' + (mgd * MGD).toFixed(3) + ' m³/s)'; }
+  function siteBy(api, tag) { var key = { dam: 'Red Bluff', sheffield: 'Sheffield', mouth: 'Mouth at the Rio Grande' }[tag]; return api.sites.filter(function (s) { return key ? s.name.indexOf(key) === 0 : s.tag === tag; })[0]; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  var NF = function (x, d) { return (x < 0 ? '\u2212' : '') + Math.abs(x).toFixed(d == null ? 3 : d); };
+  function runWindow(run) { return run.schedule === 'dry2003' ? ['y2003', '2003'] : ['y2003_09', '2003\u20132009']; }
+  function onFraction(run) { var m = /^(\d+)-(\d+)$/.exec(run.months); return run.schedule === 'summer' && m ? (m[2] - m[1] + 1) / 12 : 1; }
+  function releaseTables(run, p, api, I) {
+    var w = runWindow(run), tf = onFraction(run), keys = Object.keys(run.points), want = p.reads.map(function (g) { return READ_KEY[g]; }).filter(Boolean), notes = [], rows = [], ann = [];
+    keys.forEach(function (k) {
+      var pt = run.points[k]; if (!(pt.release_mgd > 0)) return;
+      var ch = pt.change_m3s[w[0]], rel = pt.release_mgd * MGD * tf, pc = rel > 0 ? ch / rel * 100 : null;
+      ann.push({ channel: pt.channel, text: NF(ch) + ' m\u00b3/s' });
+      if (want.length && want.indexOf(k) < 0) return;
+      rows.push('<tr><td>' + esc(pt.name) + ' <span class="muted">(ch ' + pt.channel + ')</span></td><td>' + (ch >= 0 ? '+' : '') + NF(ch) + ' m\u00b3/s</td><td>' + (pc == null ? '' : NF(pc, 1) + ' % of the release') + '</td></tr>');
+    });
+    var html = '<br>' + I('Run ' + esc(run.id) + ' \u00b7 ' + esc(run.basis) + ' \u00b7 ' + fmtVol(run.total_mgd) + ' = ' + run.acre_ft_per_year.toLocaleString('en-US') + ' acre-ft per year \u2248 ' + run.barrels_per_day.toLocaleString('en-US') + ' barrels per day.');
+    if (want.length && !rows.length) html += '<br>That place is upstream of the release: the model shows no change there.';
+    else html += '<br><b>Change in river flow, mean of ' + w[1] + '</b> (run minus the same model without the release):<table>' + rows.join('') + '</table>';
+    if (run.schedule !== 'all') html += I('The release is on ' + PERIODS[run.schedule].replace(' only', '') + (run.schedule === 'summer' ? ', so the mean over the whole period is a third of the release.' : '.') + ' Percentages are of the water released in that window.');
+    if (run.gauges.length && !want.length) {
+      var gn = root.PECOS_RESULTS.gauge_notes || {}, short = false;
+      html += '<br><b>At the USGS gauges</b> (observed flow, 2003\u20132009, days with a record):<table><tr class="muted"><td></td><td>release arriving</td><td>observed median</td><td>release as share of the river: all days</td><td>lowest 10 % of days</td></tr>' + run.gauges.map(function (g) {
+        var nr = run.schedule === 'dry2003' && gn[g.site_no];
+        if (gn[g.site_no]) short = true;
+        return '<tr><td>' + esc(g.name) + '</td>' + (nr ? '<td colspan="4" class="muted">no gauge record in 2003 (it starts in mid-2007)</td>' : '<td>' + NF(g.arrives_m3s) + ' m\u00b3/s</td><td>' + NF(g.obs_median_m3s) + ' m\u00b3/s</td><td>' + NF(g.share_all_pct, 1) + ' %</td><td>' + NF(g.share_low10_pct, 1) + ' %</td>') + '</tr>'; }).join('') + '</table>';
+      if (short && run.schedule !== 'dry2003') notes.push('Grandfalls and Sheffield have gauge records only from mid-2007, so their shares rest on about 900 days.');
+      if (run.schedule !== 'all') notes.push('The shares average every day of 2003\u20132009, including days with no release, so they are lower than during the release.');
+    }
+    api.annotate(ann);
+    if (root.PecosEffects) { root.PecosEffects.show(run.id); notes.push('The card “Effects on the river” below shows this run: how much stays in the river, the low flows, the months.'); }
+    notes.push('Flow only (no salts yet), a developer build of the model, and sites that are channel centres: not a prediction and not a permit assessment.');
+    return html + '<br>' + I(notes.join(' '));
+  }
+  function compareAnswer(p, rs, said, api, I) {
+    var out = [], miss = [], ann = [];
+    rs.forEach(function (g) {
+      var r = findRun([g], p.volume_mgd, p.period); if (!r) { miss.push(g); return; }
+      var gi = r.gauges.filter(function (x) { return x.site_no === '08446500'; })[0], mo = r.points.mouth, w = runWindow(r)[0], rel = r.total_mgd * MGD * onFraction(r), ch = mo.change_m3s[w];
+      out.push('<tr><td>' + g + '</td><td>' + (gi ? NF(gi.arrives_m3s) + ' m\u00b3/s (' + NF(gi.arrives_pct, 0) + ' %)' : '') + '</td><td>' + (gi ? NF(gi.share_low10_pct, 1) + ' %' : '') + '</td><td>' + NF(ch) + ' m\u00b3/s (' + NF(ch / rel * 100, 0) + ' %)</td></tr>');
+      ann.push({ channel: r.site_channels[g], text: g + ' \u2192 mouth ' + NF(ch) + ' m\u00b3/s' });
+    });
+    if (!out.length) { var vv = volumesFor(['B'], 'all'); return { html: said + '<br>No run exists for that volume and schedule. Runs at each single site exist for ' + vv.join(', ') + ' MGD.', ask: vv.map(function (x) { return 'Compare sites A, B and C at ' + x + ' MGD'; }) }; }
+    api.annotate(ann);
+    return { html: said + '<br><table><tr class="muted"><td>site</td><td>reaches the Girvin gauge (share of the release)</td><td>release as share of the river at Girvin, lowest 10 % of days</td><td>reaches the mouth (share)</td></tr>' + out.join('') + '</table>' +
+      (miss.length ? I('No run for site ' + miss.join(', ') + ' at this volume.') + '<br>' : '') + I('Same volume released at each site on its own; mean of 2003\u20132009. Flow only; developer build; not a prediction.') };
+  }
+
+  /* ---- which run does the user mean? E1 to E4 of the design, applied to the words of the request ----------------------------------------------------------------
+   * The "causes" are the runs that exist; the evidence is what the user wrote (site, volume, schedule). A run that contradicts a word is ruled out (verdict absent, probability 0);
+   * a run that agrees is visible; a run the words cannot tell apart is "cannot tell" (neutral). E1 gives a probability to each run and one to "no run". E3 answers when
+   * p_max >= 1 - kappa; otherwise E4 picks the question with the best net value (value of the information minus its cost, kappa = cost of asking / cost of a wrong answer),
+   * or declines. Same code as the Pecos case of the paper (src/pecos_decision.js). A NEW use of the equations (proposed, not part of the registered results):
+   * the parse of the words and the accuracy of the user's reply (0.95) are assumed. */
+  var DP = { w: 4, alpha: 1, beta: 1, s0: 0.2, T: 1, gamma: 0.5, acc: 0.95 };      // middle of the registered grid of parameters
+  function kappaNow() { var e = document.getElementById('peK'), k = e ? parseFloat(e.value) : 0.3; return k > 0 ? k : 0.3; }
+  function slotOf(run, slot) {
+    var ks = Object.keys(run.mgd).sort();
+    return slot === 'site' ? ks.join('+') : slot === 'volume' ? ks.map(function (k) { return run.mgd[k]; }).join('+') : run.schedule;
+  }
+  function readRun(run, p) {
+    var explicitP = !p.assumed.some(function (a) { return /schedule/.test(a); }), hits = 0;
+    if (p.sites.length && p.missing.indexOf('site') < 0) { if (p.sites.slice().sort().join('') !== runKey(run)) return 'absent'; hits++; }
+    if (p.volume_mgd != null) { if (!Object.keys(run.mgd).every(function (k) { return Math.abs(run.mgd[k] - p.volume_mgd) < 0.005; })) return 'absent'; hits++; }
+    if (explicitP) { if (p.period !== run.schedule) return 'absent'; hits++; }
+    if (!hits) return 'cannot tell';
+    if (!explicitP && run.schedule !== 'all') return 'cannot tell';                  // no schedule words: a release every day is the default reading
+    return 'visible';
+  }
+  function evoiSlot(pi, cand, slot) {                                                // expected value of asking for one slot (partition question)
+    var val = {}, outs = [];
+    cand.forEach(function (r) { val[r.id] = slotOf(r, slot); if (outs.indexOf(val[r.id]) < 0) outs.push(val[r.id]); });
+    var n = outs.length; if (n < 2) return { evoi: 0, outs: outs };
+    var tot = 0;
+    outs.forEach(function (o) {
+      var m = 0;
+      pi.forEach(function (x) { var l = x[0] === 'none' ? 1 / n : (val[x[0]] === o ? DP.acc : (1 - DP.acc) / (n - 1)); m = Math.max(m, x[1] * l); });
+      tot += m;
+    });
+    return { evoi: tot - Math.max.apply(null, pi.map(function (x) { return x[1]; })), outs: outs };
+  }
+  function understood(p, api) {
+    var nm = function (g) { var x = siteBy(api, g); return x ? esc(x.name.replace(/^[A-C]\. /, '').replace(/ \(.*$/, '')) : g; }, bits = [];
+    if (p.sites.length && p.missing.indexOf('site') < 0) bits.push(p.sites.length > 1 ? 'sites ' + p.sites.join(', ') + ' (each)' : 'site ' + p.sites[0] + ' (' + nm(p.sites[0]) + ')');
+    if (p.volume_mgd != null) bits.push(fmtVol(p.volume_mgd));
+    bits.push(PERIODS[p.period] || 'schedule not said');
+    if (p.reads.length) bits.push('reading at ' + p.reads.map(nm).join(' and '));
+    return '<b>I understood:</b> a release, ' + bits.join(', ') + '.';
+  }
+  function whyHtml(runs, calc, pi, m, kappa, thr, nets, verdicts, outcome) {
+    var P = {}, rowsHtml = '', ruled = 0;
+    pi.forEach(function (x) { P[x[0]] = x[1]; });
+    calc.rows.forEach(function (r) { if (!r.kept) ruled++; });
+    calc.rows.filter(function (r) { return r.kept; }).sort(function (a, b) { return P[b.h] - P[a.h]; }).forEach(function (r) {
+      rowsHtml += '<tr><td>' + esc(r.h) + '</td><td>' + r.v + '</td><td>' + r.z.toFixed(2) + '</td><td>' + (P[r.h] * 100).toFixed(1) + ' %</td></tr>';
+    });
+    rowsHtml += '<tr><td>no run matches</td><td></td><td></td><td>' + ((P.none || 0) * 100).toFixed(1) + ' %</td></tr>';
+    var h = '<details class="pe-why"><summary>Why this reply? (equations E1 to E4)</summary>' +
+      '<p><b>E1</b>: each run gets a score z from what you wrote and becomes a probability. ' + ruled + ' runs are ruled out because their site, volume or schedule differs from your words.</p>' +
+      '<table><tr class="muted"><td>run</td><td>what your words say</td><td>score z</td><td>probability</td></tr>' + rowsHtml + '</table>' +
+      '<p><b>E2</b>: the largest probability is p_max = ' + (m.pmax * 100).toFixed(1) + ' % (' + esc(m.top === 'none' ? 'no run matches' : m.top) + '). <b>E3</b>: with κ = ' + kappa.toFixed(2) + ' the tool answers when p_max ≥ 1 − κ = ' + (thr * 100).toFixed(0) + ' %. ' + outcome + '</p>';
+    if (nets) h += '<p><b>E4</b>: net value of each question = value of the information − κ:</p><table>' + nets.map(function (n) { return '<tr><td>ask for the ' + n.slot + '</td><td>value ' + n.evoi.toFixed(3) + '</td><td>net ' + (n.evoi - kappa >= 0 ? '+' : '') + (n.evoi - kappa).toFixed(3) + '</td></tr>'; }).join('') + '</table>';
+    return h + '<p class="muted">Same equations and code as the Pecos case of the paper (parameters w 4, T 1, γ 0.5). Here the “causes” are the runs you might mean, not defects of the model: a proposed use, not a registered result. The reading of your words and the accuracy of your reply (95 %) are assumed.</p></details>';
+  }
+  function decideRelease(p, api, I) {
+    var runs = RUNS(), PD = root.PecosDecision;
+    if (!runs.length || !PD) return { html: 'No run results are loaded in this page.' };
+    var kappa = kappaNow(), thr = 1 - kappa, verdicts = {};
+    runs.forEach(function (r) { verdicts[r.id] = readRun(r, p); });
+    var calc = PD.e1({ causes: runs.map(function (r) { return r.id; }) }, { verdicts: verdicts }, DP, DP.s0, DP.T, DP.gamma, 'corrected');
+    var pi = calc.pi.filter(function (x) { return x[1] > 0; }), m = PD.e2(pi, []);
+    var cand = runs.filter(function (r) { return verdicts[r.id] !== 'absent'; });
+    var said = understood(p, api);
+    if (m.pmax >= thr && m.top !== 'none') {
+      var run = runs.filter(function (r) { return r.id === m.top; })[0];
+      if (p.missing.length) {                                                         // the words named no site or volume, but only one run fits: say so
+        p.sites = Object.keys(run.mgd); p.site = p.sites[0]; p.volume_mgd = run.mgd[p.site]; p.missing = [];
+        p.assumed.push('site and volume taken from the run that fits your words'); said = understood(p, api) + ' ' + I('Assumed: ' + p.assumed.join('; ') + '.');
+      } else if (p.assumed.length) said += ' ' + I('Assumed: ' + p.assumed.join('; ') + '.');
+      api.whole();
+      return { html: said + releaseTables(run, p, api, I) + whyHtml(runs, calc, pi, m, kappa, thr, null, verdicts, 'It answers.') };
+    }
+    api.whole();
+    if (m.pmax >= thr) {                                                              // E3: "none of the known causes" is itself the answer
+      var rs = p.sites, vols = rs.length ? volumesFor(rs, p.period) : [];
+      var msg = rs.length && vols.length ? 'There is no run at that volume. For ' + (rs.length > 1 ? 'these sites together' : 'site ' + rs[0]) + (p.period === 'all' ? '' : ' with this schedule') + ', runs exist for ' + vols.join(', ') + ' MGD.'
+        : (rs.length && p.period !== 'all' ? 'A release ' + { dry2003: 'only in the dry year 2003', summer: 'only from June to September' }[p.period] + ' was run only for site A at 10 MGD.' : 'No run matches that combination of site, volume and schedule.');
+      var chipsN = rs.length && vols.length ? vols.map(function (x) { return x + ' MGD'; }) : (p.period !== 'all' ? ['Release 10 MGD at site A in June to September', 'Release 10 MGD at site A in the dry year 2003'] : ['Which runs are there?']);
+      return { html: said + '<br>' + msg + ' ' + I('I will not make up a number for a run that does not exist.') + whyHtml(runs, calc, pi, m, kappa, thr, null, verdicts, 'The most likely reading is that no run matches, so it says so.'),
+               ask: chipsN, keep: rs.length > 0 && vols.length > 0 };
+    }
+    var nets = ['site', 'volume', 'schedule'].map(function (slot) { var e = evoiSlot(pi, cand, slot); return { slot: slot, evoi: e.evoi, outs: e.outs }; }).sort(function (a, b) { return b.evoi - a.evoi; });
+    var best = nets[0];
+    if (best.evoi - kappa > 0) {
+      var q, chipsQ;
+      if (best.slot === 'site') {
+        q = 'Which site? A (Orla), B (Pecos / Barstow) or C (Girvin).';
+        chipsQ = best.outs.map(function (o) { var ks = o.split('+'); if (ks.length === 1) return 'Site ' + o; var r0 = cand.filter(function (r) { return slotOf(r, 'site') === o; })[0]; return 'Release ' + r0.mgd[Object.keys(r0.mgd)[0]] + ' MGD at ' + ks.join(', '); });
+      } else if (best.slot === 'volume') {
+        var vs = best.outs.slice().sort(function (a, b) { return parseFloat(a) - parseFloat(b); });
+        q = 'How much water? For example 4.2 MGD (0.184 m³/s). Runs exist for ' + vs.map(function (x) { return x.split('+')[0]; }).join(', ') + ' MGD' + (p.sites.length > 1 ? ' at each of these sites' : '') + '.';
+        chipsQ = vs.map(function (x) { return x.split('+')[0] + ' MGD'; });
+      } else {
+        q = 'Which schedule: every day of the year, only the dry year 2003, or only June to September?';
+        chipsQ = best.outs.map(function (o) { return { all: 'All years', dry2003: 'The dry year 2003', summer: 'June to September' }[o]; });
+      }
+      return { html: said + '<br>' + q + whyHtml(runs, calc, pi, m, kappa, thr, nets, verdicts, 'p_max is below the threshold, so it asks (E4 picked the question: ' + best.slot + ').'), ask: chipsQ, keep: true };
+    }
+    var guess = m.top !== 'none' ? runs.filter(function (r) { return r.id === m.top; })[0] : null, gks = guess ? Object.keys(guess.mgd) : [];
+    var gtxt = guess ? 'release at ' + (gks.length > 1 ? 'sites ' + gks.join(', ') : 'site ' + gks[0]) + ' ' + guess.mgd[gks[0]] + ' mgd ' + { all: 'all years', dry2003: 'dry year', summer: 'june to september' }[guess.schedule] : '';
+    return { html: said + '<br>I decline to pick a run: ' + (guess ? 'my best guess is ' + esc(guess.id) + ' (' + (m.pmax * 100).toFixed(0) + ' %), below the ' + (thr * 100).toFixed(0) + ' % needed at this κ' : 'no run is likely enough') + ', and asking would not pay. ' +
+      I('A small κ is demanding: some probability always stays on “no run matches”, so even a complete request may be declined. Raise κ, or say the site, the volume and the schedule.') +
+      whyHtml(runs, calc, pi, m, kappa, thr, nets, verdicts, 'p_max is below the threshold and no question has a positive net value, so it declines.'), ask: (guess ? [gtxt.replace(/^release/, 'Release')] : []).concat(['Which runs are there?']) };
+  }
+
+  /* the answer: {html, ask:[quick replies]} ; may move the map through api */
+  function answer(p, api, state) {
+    var I = function (s) { return '<span class="muted">' + s + '</span>'; };
+    if (p.intent === 'units') {
+      var v = p.units[0];
+      return { html: p.units[1] === 'mgd' ? v + ' MGD = ' + (v * MGD).toFixed(4) + ' m³/s.' : v + ' m³/s = ' + (v / MGD).toFixed(2) + ' MGD.' };
+    }
+    if (p.intent === 'where') {
+      var s = siteBy(api, p.site); if (!s) return { html: 'I could not find that place.' };
+      api.site(api.sites.indexOf(s));
+      return { html: '<b>' + esc(s.name) + '</b>: model channel ' + s.channel + ', about ' + s.km + ' km along the river from the dam (' + s.lat.toFixed(4) + ', ' + s.lon.toFixed(4) + '). ' + I('Centre of the channel segment, not a permit point.') };
+    }
+    if (p.intent === 'landuse') {
+      var sub = null, note = '';
+      if (p.subbasin != null) sub = api.subbasinById(p.subbasin);
+      else if (p.site) { var s2 = siteBy(api, p.site); if (s2) { sub = api.subbasinAt(s2.lon, s2.lat); note = ' around ' + esc(s2.name); } }
+      if (!sub) return { html: p.subbasin != null ? 'There is no subbasin ' + p.subbasin + ' in this model (numbers go from 1 to 637).' : 'Which subbasin number, or which site? For example: "land use of subbasin 95".', ask: p.subbasin != null ? [] : ['Land use of subbasin 95', 'Land use at Girvin'] };
+      api.subbasin(sub.id);
+      var rows = api.classes.map(function (c, i) { return [c, sub.pct[i]]; }).filter(function (r) { return r[1] >= 0.05; }).sort(function (a, b) { return b[1] - a[1]; });
+      return { html: '<b>Subbasin ' + sub.id + '</b>' + note + ' (land use of the model): ' + rows.map(function (r) { return r[0] + ' ' + r[1].toFixed(1) + '%'; }).join(', ') + '.' };
+    }
+    if (p.intent === 'runs') {
+      if (!RUNS().length) return { html: 'No run results are loaded in this page.' };
+      return { html: '<b>The runs in this example</b> (all flow only):<table>' + RUNS().map(function (r) {
+        return '<tr><td>' + Object.keys(r.mgd).join('+') + '</td><td>' + Object.keys(r.mgd).map(function (k) { return r.mgd[k]; }).join(' + ') + ' MGD</td><td>' + (r.schedule === 'all' ? 'all year' : PERIODS[r.schedule]) + '</td><td class="muted">' + esc(r.basis) + '</td></tr>'; }).join('') + '</table>' +
+        I('Ask, for example: \u201cRelease 10 MGD at site A\u201d, or \u201cCompare sites A, B and C at 25 MGD\u201d.'), ask: ['Release 4.2 MGD at A, B and C', 'Release 10 MGD at site A in June to September'] };
+    }
+    if (p.intent === 'release') return decideRelease(p, api, I);
+    if (p.intent === 'release' || p.intent === 'compare') {
+      var multi = p.intent === 'release' && p.sites.length > 1, rs = p.intent === 'compare' ? p.compare : (p.sites.length ? p.sites : [p.site]);
+      if (p.missing.indexOf('site') >= 0) return { html: 'Which site? A (Orla), B (Pecos / Barstow) or C (Girvin).', ask: ['Site A', 'Site B', 'Site C'], keep: true };
+      if (p.missing.indexOf('volume') >= 0) {
+        var av = p.intent === 'compare' ? volumesFor(['B'], 'all') : volumesFor(rs, p.period);
+        return { html: 'How much water? For example 4.2 MGD (0.184 m\u00b3/s).' + (av.length ? ' Runs exist for ' + av.join(', ') + ' MGD' + (multi ? ' at each of these sites' : '') + '.' : ''), ask: av.map(function (x) { return x + ' MGD'; }), keep: true };
+      }
+      var nm = function (g) { var x = siteBy(api, g); return x ? esc(x.name.replace(/^[A-C]\. /, '').replace(/ \(.*$/, '')) : g; };
+      var head = (p.intent === 'compare' ? 'Compare sites ' + rs.join(', ') : (multi ? 'Sites ' + rs.join(', ') + ' (each)' : 'Site ' + p.site + ' (' + nm(p.site) + ')')) + ', ' + fmtVol(p.volume_mgd) + ', ' + PERIODS[p.period] + (p.reads.length && p.intent !== 'compare' ? ', reading at ' + p.reads.map(nm).join(' and ') : '');
+      var said = '<b>I understood:</b> ' + head + '.' + (p.assumed.length ? ' ' + I('Assumed: ' + p.assumed.join('; ') + '.') : '');
+      if (!RUNS().length) return { html: said + '<br>No run results are loaded in this page.' };
+      api.whole();
+      if (p.intent === 'compare') return compareAnswer(p, rs, said, api, I);
+      var run = findRun(rs, p.volume_mgd, p.period);
+      if (!run) {
+        var vols = volumesFor(rs, p.period);
+        var msg = vols.length ? 'There is no run at that volume. For ' + (multi ? 'these sites together' : 'site ' + rs[0]) + (p.period === 'all' ? '' : ' with this schedule') + ', runs exist for ' + vols.join(', ') + ' MGD.'
+          : (p.period === 'all' ? 'There is no run for that combination of sites.' : 'A release ' + { dry2003: 'only in the dry year 2003', summer: 'only from June to September' }[p.period] + ' was run only for site A at 10 MGD.');
+        return { html: said + '<br>' + msg + ' ' + I('I will not make up a number for a run that does not exist.'), ask: vols.length ? vols.map(function (x) { return x + ' MGD'; }) : (p.period === 'all' ? [] : ['Release 10 MGD at site A in June to September', 'Release 10 MGD at site A in the dry year 2003']), keep: vols.length > 0 };
+      }
+      return { html: said + releaseTables(run, p, api, I) };
+    }
+    return { html: 'I can place a release and show its effect, compare sites, find a place, give the land use of a subbasin or convert units. Try one of the examples below.' };
+  }
+
+  function mount(el, api) {
+    el.innerHTML = '<div class="pe-chat"><b>Ask about the example</b> <span class="muted">typed, in English. It answers from a fixed set of questions: nothing is sent anywhere.</span>' +
+      '<div id="peLog" class="pe-log" aria-live="polite"></div>' +
+      '<form id="peForm" class="pe-form"><input id="peQ" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Release 4.2 MGD at site A" aria-label="Your question"><button type="button" id="peMic" class="pe-mic" aria-label="Speak your question" title="Speak (optional)">&#127908;</button><button class="reveal" type="submit">Ask</button></form>' +
+      '<label class="pe-kap">κ = cost of asking ÷ cost of a wrong answer <output id="peKo">0.30</output><input type="range" id="peK" min="0.05" max="0.5" step="0.05" value="0.3" aria-label="kappa"></label>' +
+      '<div id="peVoiceBox" class="pe-voice" hidden></div>' +
+      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either.</p>' +
+      '<div class="pe-chips" id="peChips"></div></div>';
+    var log = document.getElementById('peLog'), q = document.getElementById('peQ'), pend = null;
+    function add(cls, html, isText) { var d = document.createElement('div'); d.className = 'pe-msg ' + cls; if (isText) d.textContent = html; else d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
+    function chips(list, into) { into.innerHTML = ''; list.forEach(function (x) { var b = document.createElement('button'); b.type = 'button'; b.textContent = x; b.onclick = function () { go(x); }; into.appendChild(b); }); }
+    function go(text) {
+      text = String(text).trim(); if (!text) return;
+      add('me', text, true); q.value = '';
+      var p = parse(text), lone = /^(site\s*)?([abc])$/i.exec(text), vonly = /^\s*(\d+(?:\.\d+)?)\s*(mgd)?\s*$/i.exec(text), sonly = /^(all years|the dry year 2003|june to september)$/i.test(text.trim());
+      if (pend && (lone || vonly || sonly || (p.intent === 'help' && (p.site || p.volume_mgd != null)))) {
+        var m = { intent: pend.intent, site: pend.site, sites: pend.sites, compare: pend.compare, volume_mgd: pend.volume_mgd, period: pend.period };
+        if (lone) { m.site = lone[2].toUpperCase(); m.sites = [m.site]; }
+        if (p.site) { m.site = p.site; m.sites = p.sites; }
+        if (vonly) m.volume_mgd = parseFloat(vonly[1]);
+        if (p.volume_mgd != null) m.volume_mgd = p.volume_mgd;
+        if (p.period) m.period = p.period;
+        p = parse(buildText(m));
+      }
+      var a = answer(p, api); pend = a.keep ? { site: p.site, sites: p.sites, volume_mgd: p.volume_mgd, period: p.assumed.length ? null : p.period, intent: p.intent === 'compare' ? 'compare' : 'release', compare: p.compare } : null;
+      var d = add('bot', a.html);
+      if (a.ask && a.ask.length) { var c = document.createElement('div'); c.className = 'pe-chips'; d.appendChild(c); chips(a.ask, c); }
+    }
+    function buildText(m) {
+      var s = (m.intent === 'compare' || m.compare) ? 'compare sites ' + (m.compare || ['A', 'B', 'C']).join(' and ') : (m.sites && m.sites.length > 1 ? 'release at sites ' + m.sites.join(', ') : 'release at site ' + (m.site || ''));
+      if (m.volume_mgd != null) s += ' ' + m.volume_mgd + ' mgd';
+      if (m.period === 'dry2003') s += ' dry year'; else if (m.period === 'summer') s += ' june to september'; else if (m.period === 'all') s += ' all years';
+      return s;
+    }
+    document.getElementById('peK').oninput = function () { document.getElementById('peKo').textContent = parseFloat(this.value).toFixed(2); };
+    document.getElementById('peForm').onsubmit = function (e) { e.preventDefault(); go(q.value); };
+    /* VOICE, ALL LOCAL. The page captures the microphone itself (an AudioWorklet), keeps the samples in memory, and reads them with Whisper (tiny, English) running in this
+       browser through transformers.js (the same pinned package as the document search). Nothing is sent to a speech service. The first time, the model files (about 40 MB) are
+       downloaded from Hugging Face and kept by the browser; after that no network is needed for the model. While you speak, the page shows the input level and re-reads what it
+       has heard every two seconds, writing it into the question box; when you stop, it reads everything once more and asks. The words go through fixSpeech and the same parser as typed text. */
+    var mic = document.getElementById('peMic'), box = document.getElementById('peVoiceBox'), agreed = false, asr = null, cap = null, busy = false;
+    var CAN = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (root.AudioContext || root.webkitAudioContext) && root.AudioWorkletNode);
+    if (!CAN) { mic.disabled = true; mic.title = 'Voice needs a browser with microphone capture (a recent Chrome, Edge, Firefox or Safari)'; }
+    function say(msg) { box.hidden = false; box.textContent = msg; }
+    function reset() { mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.disabled = !CAN; busy = false; }
+    function loadModel() {
+      if (asr) return Promise.resolve(asr);
+      var files = {};
+      say('Loading the voice model on this computer (about 40 MB, only the first time)…');
+      return import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2').then(function (TF) {
+        TF.env.allowLocalModels = false;
+        return TF.pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', { progress_callback: function (e) {
+          if (e && e.status === 'progress' && e.total) { files[e.file] = [e.loaded, e.total]; var l = 0, n = 0; Object.keys(files).forEach(function (k) { l += files[k][0]; n += files[k][1]; }); say('Downloading the voice model, once: ' + Math.round(100 * l / n) + ' %'); }
+        } });
+      }).then(function (p) { asr = p; return p; });
+    }
+    /* all the samples so far -> 16 kHz mono (linear interpolation; the capture runs at the sound card's own rate) */
+    function to16k(blocks, sr) {
+      var n = 0, i; blocks.forEach(function (b) { n += b.length; });
+      var x = new Float32Array(n), o = 0; blocks.forEach(function (b) { x.set(b, o); o += b.length; });
+      if (sr === 16000) return x;
+      var r = sr / 16000, m = Math.floor(n / r), y = new Float32Array(m);
+      for (i = 0; i < m; i++) { var pos = i * r, k = Math.floor(pos), f = pos - k; y[i] = x[k] * (1 - f) + (k + 1 < n ? x[k + 1] : x[k]) * f; }
+      return y;
+    }
+    function read(x) {
+      var peak = 0; for (var i = 0; i < x.length; i += 8) { var v = Math.abs(x[i]); if (v > peak) peak = v; }
+      if (x.length < 8000 || peak < 0.02) return Promise.resolve('');
+      return asr(x, { chunk_length_s: 30 }).then(function (r) { return String((r && r.text) || '').replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\s+/g, ' ').trim(); });
+    }
+    function meter(v) { var n = Math.min(12, Math.round(Math.sqrt(v) * 28)), s = ''; for (var i = 0; i < 12; i++) s += i < n ? '▮' : '▯'; return s; }
+    function showLive() {
+      if (!cap) return;
+      var txt = cap.heard ? '“' + cap.heard + '”' : '(nothing written yet: the words appear here every two seconds)';
+      box.hidden = false; box.textContent = 'Listening  ' + meter(cap.level) + '   ' + (cap.loud ? 'sound is arriving' : 'no sound yet: check the microphone') + '.  I hear: ' + txt + '   — press the microphone again to stop.';
+    }
+    function tick() {
+      if (!cap || cap.reading || cap.n < cap.sr * 0.8) return;
+      cap.reading = true;
+      var c = cap;
+      read(to16k(c.blocks.slice(), c.sr)).then(function (s) { if (cap === c) { c.heard = fixSpeech(s); if (c.heard) q.value = c.heard; showLive(); } }, function () {}).then(function () { c.reading = false; });
+    }
+    function finish(text) {
+      reset();
+      if (!text) { say('I did not hear any words. Press the microphone, speak, and press it again to stop. Or type the question.'); return; }
+      q.value = fixSpeech(text); box.hidden = true; go(q.value);
+    }
+    function stopRec() {
+      if (!cap) return;
+      var c = cap; cap = null; clearInterval(c.iv);
+      try { c.stream.getTracks().forEach(function (t) { t.stop(); }); c.ctx.close(); } catch (e) {}
+      mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.disabled = true;
+      say('Turning your voice into text on this computer…');
+      var x = to16k(c.blocks, c.sr), wait = function () { return c.reading ? new Promise(function (ok) { setTimeout(ok, 150); }).then(wait) : null; };
+      Promise.resolve(wait()).then(function () { return read(x); }).then(finish, function (err) { reset(); say('Voice did not work (' + (err && err.message ? err.message : err) + '). You can type the question.'); });
+    }
+    var WORKLET = 'class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.n=0;}process(i){var c=i[0]&&i[0][0];if(c){this.b.push(c.slice(0));this.n+=c.length;if(this.n>=2048){var o=new Float32Array(this.n),k=0;for(var j=0;j<this.b.length;j++){o.set(this.b[j],k);k+=this.b[j].length;}this.port.postMessage(o,[o.buffer]);this.b=[];this.n=0;}}return true;}}registerProcessor("pe-rec",P);';
+    function listen() {
+      busy = true; mic.disabled = true;
+      var stream = null, ctx = null;
+      loadModel().then(function () {
+        say('Asking the browser for the microphone…');
+        return navigator.mediaDevices.getUserMedia({ audio: true });
+      }).then(function (s) {
+        stream = s; var AC = root.AudioContext || root.webkitAudioContext; ctx = new AC();
+        var url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+        return ctx.audioWorklet.addModule(url).then(function () { URL.revokeObjectURL(url); });
+      }).then(function () {
+        var src = ctx.createMediaStreamSource(stream), node = new root.AudioWorkletNode(ctx, 'pe-rec'), mute = ctx.createGain();
+        mute.gain.value = 0; src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+        if (ctx.state === 'suspended') ctx.resume();
+        cap = { stream: stream, ctx: ctx, sr: ctx.sampleRate, blocks: [], n: 0, level: 0, loud: false, heard: '', reading: false, iv: null, t0: Date.now() };
+        node.port.onmessage = function (e) {
+          if (!cap) return; var b = e.data, s = 0, i; for (i = 0; i < b.length; i++) s += b[i] * b[i];
+          var rms = Math.sqrt(s / b.length); cap.level = rms; if (rms > 0.01) cap.loud = true;
+          cap.blocks.push(b); cap.n += b.length; showLive();
+          if (Date.now() - cap.t0 > 20000) stopRec();
+        };
+        cap.iv = setInterval(tick, 2000);
+        mic.disabled = false; mic.classList.add('on'); mic.setAttribute('aria-pressed', 'true'); showLive();
+      }).catch(function (err) {
+        try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); if (ctx) ctx.close(); } catch (e) {}
+        cap = null; reset();
+        var n = err && err.name;
+        say(n === 'NotAllowedError' || n === 'SecurityError' ? 'The microphone is blocked. Allow it for this page in the browser, or type the question.' : n === 'NotFoundError' ? 'No microphone was found. You can type the question.' : 'Voice did not start (' + (err && err.message ? err.message : err) + '). If the voice model could not be downloaded, check the connection and try again, or type the question.');
+      });
+    }
+    mic.onclick = function () {
+      if (cap) { stopRec(); return; }
+      if (busy) return;
+      if (agreed) { listen(); return; }
+      box.hidden = false;
+      box.innerHTML = 'Voice runs on this computer. Your audio is not sent to any service. The first time, the page downloads a small speech model (Whisper, about 40 MB, from Hugging Face) and keeps it in your browser. ';
+      var ok = document.createElement('button'), no = document.createElement('button');
+      ok.type = no.type = 'button'; ok.textContent = 'Download and use voice'; no.textContent = 'Cancel'; box.appendChild(ok); box.appendChild(no);
+      ok.onclick = function () { agreed = true; box.hidden = true; listen(); }; no.onclick = function () { box.hidden = true; };
+    };
+    chips(EXAMPLES, document.getElementById('peChips'));
+    add('bot', 'Hi. Tell me where to release the treated water and how much, and I will show what the runs of the model say. Examples are below.');
+  }
+
+  root.PecosChat = { parse: parse, mount: mount, fixSpeech: fixSpeech, MGD: MGD };
+})(typeof window !== 'undefined' ? window : this);

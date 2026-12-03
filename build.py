@@ -6,7 +6,7 @@ src/ is the editable source. Run:  python build.py
 import io, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ORDER = ['characterize.js', 'advice.js', 'char_ui.js', 'study.js', 'pecos_example_data.js', 'pecos_map.js']          # dependency order
+ORDER = ['characterize.js', 'advice.js', 'char_ui.js', 'study.js', 'pecos_example_data.js', 'pecos_results.js', 'pecos_decision.js', 'pecos_effects_data.js', 'pecos_effects.js', 'pecos_cutb_data.js', 'pecos_cutb.js', 'pecos_chat.js', 'pecos_map.js']          # dependency order
 START, END = '/*<<HDA:src:start>>*/', '/*<<HDA:src:end>>*/'
 
 def main():
