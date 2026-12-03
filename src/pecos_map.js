@@ -78,7 +78,7 @@
       '<div class="card"><h2>Example: the Pecos model</h2>' +
       '<p class="muted">A ready-made example, to see how a model can be looked at on a map. Pick a site to zoom to it, or click a subbasin to see its land use.</p>' +
       '<div class="pe-note"><b>Prototype.</b> The sites are the <b>centres of the model’s channel segments</b>, not the points of any real permit, and which sites to study is not decided. ' +
-      'The land use is the one the model uses (one map; the year of its source is not recorded). The results come from 14 runs of the model with a release of treated produced water: <b>flow only</b> (no salts yet), a developer build of the model. Ask in the chat below.</div>' +
+      'The land use is the one the model uses (one map; the year of its source is not recorded). The results come from runs of the model with a release of treated produced water: the same 14 scenarios for <b>2022–2025</b> (the river today, shown by default) and for 2003–2009. <b>Flow only</b> (no salts yet), a developer build of the model. Ask in the chat below.</div>' +
       '<div class="pe-grid"><div><div id="peSites"></div>' +
       '<label class="pe-tog"><input type="checkbox" id="peLU" checked><span>Land use of the model</span></label>' +
       '<label class="pe-tog"><input type="checkbox" id="peSB" checked><span>Subbasin outlines</span></label>' +
