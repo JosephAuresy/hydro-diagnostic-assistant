@@ -2992,6 +2992,10 @@ window.PECOS_CUTB = {"data_status":"SIGNATURES REAL (checks v1.0 of the Pecos se
   var NUMS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, 'twenty five': 25, 'twenty-five': 25, thirty: 30, fifty: 50 };
   function fixSpeech(s) {
     var t = ' ' + String(s).toLowerCase().replace(/\s+/g, ' ') + ' ';
+    /* sounds a Spanish accent often turns into other English words, only where the grammar expects a number or a site letter */
+    t = t.replace(/\b(em ?gee ?dee|m ?d ?g|mgb|mjd|mgt|emgd|m ?g ?t)\b/g, 'mgd').replace(/\b(for|fore|four's)\s+(point|mgd|m\.? ?g\.? ?d)/g, 'four $2').replace(/\bpoint\s+(to|too|tu)\b/g, 'point two').replace(/\b(to|too|tu)\s+(mgd|m\.? ?g\.? ?d)/g, 'two $2')
+         .replace(/\b(ate|eat)\s+(mgd|m\.? ?g\.? ?d)/g, 'eight $2').replace(/\b(tin|tan|ten's)\s+(mgd|m\.? ?g\.? ?d)/g, 'ten $2')
+         .replace(/\b(saite|sayt|sate|seit|sight|side|cite|sit|sites)\s+(a|be|bee|b|see|sea|c|ay|eh|bi|si)\b/g, function (m, w, x) { return 'site ' + ({ be: 'b', bee: 'b', bi: 'b', see: 'c', sea: 'c', si: 'c', ay: 'a', eh: 'a' }[x] || x); });
     t = t.replace(/\b(m\.? ?g\.? ?d\.?|mg d|mg\/d|million gallons? (?:per|a) day|million gallons daily)\b/g, 'mgd')
          .replace(/\b(cubic met(?:er|re)s? per second|meters? cubed per second|cubic m per second)\b/g, 'm3/s')
          .replace(/\b(sight|side|cite|sit)\s+(a|be|bee|b|see|sea|c|ay)\b/g, function (m, w, x) { return 'site ' + ({ be: 'b', bee: 'b', see: 'c', sea: 'c', ay: 'a' }[x] || x); })
@@ -3215,7 +3219,7 @@ window.PECOS_CUTB = {"data_status":"SIGNATURES REAL (checks v1.0 of the Pecos se
       '<form id="peForm" class="pe-form"><input id="peQ" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Release 4.2 MGD at site A" aria-label="Your question"><button type="button" id="peMic" class="pe-mic" aria-label="Speak your question" title="Speak (optional)">&#127908;</button><button class="reveal" type="submit">Ask</button></form>' +
       '<label class="pe-kap">κ = cost of asking ÷ cost of a wrong answer <output id="peKo">0.30</output><input type="range" id="peK" min="0.05" max="0.5" step="0.05" value="0.3" aria-label="kappa"></label>' +
       '<div id="peVoiceBox" class="pe-voice" hidden></div>' +
-      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either.</p>' +
+      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either. <label>Voice model <select id="peVM" aria-label="Voice model"><option value="tiny">Fast (about 40 MB)</option><option value="base" selected>Better (about 80 MB)</option><option value="small">Best for accents (about 250 MB)</option></select></label></p>' +
       '<div class="pe-chips" id="peChips"></div></div>';
     var log = document.getElementById('peLog'), q = document.getElementById('peQ'), pend = null;
     function add(cls, html, isText) { var d = document.createElement('div'); d.className = 'pe-msg ' + cls; if (isText) d.textContent = html; else d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
@@ -3249,21 +3253,25 @@ window.PECOS_CUTB = {"data_status":"SIGNATURES REAL (checks v1.0 of the Pecos se
        browser through transformers.js (the same pinned package as the document search). Nothing is sent to a speech service. The first time, the model files (about 40 MB) are
        downloaded from Hugging Face and kept by the browser; after that no network is needed for the model. While you speak, the page shows the input level and re-reads what it
        has heard every two seconds, writing it into the question box; when you stop, it reads everything once more and asks. The words go through fixSpeech and the same parser as typed text. */
-    var mic = document.getElementById('peMic'), box = document.getElementById('peVoiceBox'), agreed = false, asr = null, cap = null, busy = false;
+    var mic = document.getElementById('peMic'), box = document.getElementById('peVoiceBox'), agreed = false, asr = null, asrKey = '', cap = null, busy = false;
+    var VM = { tiny: ['Xenova/whisper-tiny.en', '40 MB'], base: ['Xenova/whisper-base.en', '80 MB'], small: ['Xenova/whisper-small.en', '250 MB'] }, vmSel = document.getElementById('peVM');
+    try { var sv = localStorage.getItem('pecosVoiceModel'); if (sv && VM[sv]) vmSel.value = sv; } catch (e) {}
+    vmSel.onchange = function () { try { localStorage.setItem('pecosVoiceModel', vmSel.value); } catch (e) {} };
     var CAN = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (root.AudioContext || root.webkitAudioContext) && root.AudioWorkletNode);
     if (!CAN) { mic.disabled = true; mic.title = 'Voice needs a browser with microphone capture (a recent Chrome, Edge, Firefox or Safari)'; }
     function say(msg) { box.hidden = false; box.textContent = msg; }
     function reset() { mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.disabled = !CAN; busy = false; }
     function loadModel() {
-      if (asr) return Promise.resolve(asr);
+      var key = vmSel.value;
+      if (asr && asrKey === key) return Promise.resolve(asr);
       var files = {};
-      say('Loading the voice model on this computer (about 40 MB, only the first time)…');
+      say('Loading the voice model on this computer (about ' + VM[key][1] + ', only the first time)…');
       return import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2').then(function (TF) {
         TF.env.allowLocalModels = false;
-        return TF.pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', { progress_callback: function (e) {
+        return TF.pipeline('automatic-speech-recognition', VM[key][0], { progress_callback: function (e) {
           if (e && e.status === 'progress' && e.total) { files[e.file] = [e.loaded, e.total]; var l = 0, n = 0; Object.keys(files).forEach(function (k) { l += files[k][0]; n += files[k][1]; }); say('Downloading the voice model, once: ' + Math.round(100 * l / n) + ' %'); }
         } });
-      }).then(function (p) { asr = p; return p; });
+      }).then(function (p) { asr = p; asrKey = key; return p; });
     }
     /* all the samples so far -> 16 kHz mono (linear interpolation; the capture runs at the sound card's own rate) */
     function to16k(blocks, sr) {
@@ -3341,7 +3349,7 @@ window.PECOS_CUTB = {"data_status":"SIGNATURES REAL (checks v1.0 of the Pecos se
       if (busy) return;
       if (agreed) { listen(); return; }
       box.hidden = false;
-      box.innerHTML = 'Voice runs on this computer. Your audio is not sent to any service. The first time, the page downloads a small speech model (Whisper, about 40 MB, from Hugging Face) and keeps it in your browser. ';
+      box.innerHTML = 'Voice runs on this computer. Your audio is not sent to any service. The first time, the page downloads the speech model you chose (Whisper, about ' + VM[vmSel.value][1] + ', from Hugging Face) and keeps it in your browser. ';
       var ok = document.createElement('button'), no = document.createElement('button');
       ok.type = no.type = 'button'; ok.textContent = 'Download and use voice'; no.textContent = 'Cancel'; box.appendChild(ok); box.appendChild(no);
       ok.onclick = function () { agreed = true; box.hidden = true; listen(); }; no.onclick = function () { box.hidden = true; };
