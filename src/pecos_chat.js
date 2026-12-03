@@ -351,7 +351,7 @@
       '<form id="peForm" class="pe-form"><input id="peQ" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Release 4.2 MGD at site A" aria-label="Your question"><button type="button" id="peMic" class="pe-mic" aria-label="Speak your question" title="Speak (optional)">&#127908;</button><button class="reveal" type="submit">Ask</button></form>' +
       '<label class="pe-kap">κ = cost of asking ÷ cost of a wrong answer <output id="peKo">0.30</output><input type="range" id="peK" min="0.05" max="0.5" step="0.05" value="0.3" aria-label="kappa"></label>' +
       '<div id="peVoiceBox" class="pe-voice" hidden></div>' +
-      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either. <label>Voice language <select id="peVL" aria-label="Voice language"><option value="en">English</option><option value="es">Espa\u00f1ol</option></select></label> <label>Voice model <select id="peVM" aria-label="Voice model"><option value="tiny">Fast (about 40 MB)</option><option value="base" selected>Better (about 80 MB)</option><option value="small">Best for accents (about 250 MB)</option></select></label></p>' +
+      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either. <label>Voice language <select id="peVL" aria-label="Voice language"><option value="en">English</option><option value="es">Espa\u00f1ol</option></select></label> <label>Voice model <select id="peVM" aria-label="Voice model"><option value="tiny">Fast (tiny)</option><option value="base" selected>Better (base)</option><option value="small">Best for accents (small)</option></select></label></p>' +
       '<div class="pe-chips" id="peChips"></div></div>';
     var log = document.getElementById('peLog'), q = document.getElementById('peQ'), pend = null;
     function add(cls, html, isText) { var d = document.createElement('div'); d.className = 'pe-msg ' + cls; if (isText) d.textContent = html; else d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
@@ -381,35 +381,77 @@
     }
     document.getElementById('peK').oninput = function () { document.getElementById('peKo').textContent = parseFloat(this.value).toFixed(2); };
     document.getElementById('peForm').onsubmit = function (e) { e.preventDefault(); go(q.value); };
-    /* VOICE, ALL LOCAL. The page captures the microphone itself (an AudioWorklet), keeps the samples in memory, and reads them with Whisper (tiny, English) running in this
-       browser through transformers.js (the same pinned package as the document search). Nothing is sent to a speech service. The first time, the model files (about 40 MB) are
-       downloaded from Hugging Face and kept by the browser; after that no network is needed for the model. While you speak, the page shows the input level and re-reads what it
-       has heard every two seconds, writing it into the question box; when you stop, it reads everything once more and asks. The words go through fixSpeech and the same parser as typed text. */
-    var mic = document.getElementById('peMic'), box = document.getElementById('peVoiceBox'), agreed = false, asr = null, asrKey = '', cap = null, busy = false;
-    var vlSel = document.getElementById('peVL');
+    /* VOICE, ALL LOCAL. The page captures the microphone itself (an AudioWorklet) and keeps the samples in memory. Whisper (tiny, base or small) runs in a WEB WORKER, so the
+       page never freezes, through transformers.js 3: on the graphics card (WebGPU) when the browser has one, and on the processor otherwise. Nothing is sent to a speech service.
+       The first time, the model files are downloaded from Hugging Face and kept by the browser. While you speak, the page shows the input level and, whenever the worker is free
+       and there is new sound, reads the last seconds and writes the words into the question box; when you stop, it reads everything once more and asks. The English words go
+       through fixSpeech; Spanish goes through the phrase map (esToEn) in parse(). */
+    var mic = document.getElementById('peMic'), box = document.getElementById('peVoiceBox'), agreed = false, cap = null, busy = false;
+    var vlSel = document.getElementById('peVL'), vmSel = document.getElementById('peVM');
     try { var sl = localStorage.getItem('pecosVoiceLang'); vlSel.value = sl === 'es' || sl === 'en' ? sl : (/^es/i.test(navigator.language || '') ? 'es' : 'en'); } catch (e) {}
     vlSel.onchange = function () { try { localStorage.setItem('pecosVoiceLang', vlSel.value); } catch (e) {} };
     var heardAs = function (s) { return vlSel.value === 'es' ? String(s).trim() : fixSpeech(s); };
-    var VM = { tiny: ['Xenova/whisper-tiny.en', '40 MB'], base: ['Xenova/whisper-base.en', '80 MB'], small: ['Xenova/whisper-small.en', '250 MB'] }, vmSel = document.getElementById('peVM');
+    /* repo name, and download size in MB on the processor (8-bit) and on the graphics card (the encoder in 32 bits is larger) */
+    var VM = { tiny: ['whisper-tiny', 41, 120], base: ['whisper-base', 77, 206], small: ['whisper-small', 249, 586] };
     try { var sv = localStorage.getItem('pecosVoiceModel'); if (sv && VM[sv]) vmSel.value = sv; } catch (e) {}
     vmSel.onchange = function () { try { localStorage.setItem('pecosVoiceModel', vmSel.value); } catch (e) {} };
-    var CAN = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (root.AudioContext || root.webkitAudioContext) && root.AudioWorkletNode);
-    if (!CAN) { mic.disabled = true; mic.title = 'Voice needs a browser with microphone capture (a recent Chrome, Edge, Firefox or Safari)'; }
+    var CAN = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (root.AudioContext || root.webkitAudioContext) && root.AudioWorkletNode && root.Worker);
+    if (!CAN) { mic.disabled = true; mic.title = 'Voice needs a browser with microphone capture and web workers (a recent Chrome, Edge, Firefox or Safari)'; }
     function say(msg) { box.hidden = false; box.textContent = msg; }
     function reset() { mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.disabled = !CAN; busy = false; }
+    var gpuP = null, gpuKnown = false;
+    function gpuProbe() { if (!gpuP) gpuP = (navigator.gpu ? navigator.gpu.requestAdapter().then(function (a) { return !!a; }, function () { return false; }) : Promise.resolve(false)).then(function (g) { gpuKnown = g; return g; }); return gpuP; }
+    if (CAN) gpuProbe();
+    var WCODE = [
+      "import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.0';",
+      "env.allowLocalModels = false;",
+      "var asr = null, gpu = false;",
+      "async function load(m) {",
+      "  var files = {}, last = 0;",
+      "  function cb(p) { if (p && p.status === 'progress' && p.total) { files[p.file] = [p.loaded, p.total]; var l = 0; for (var k in files) l += files[k][0]; var pc = Math.min(99, Math.round(100 * l / (m.expect * 1e6))); if (pc > last) { last = pc; postMessage({ type: 'progress', pct: pc }); } } }",
+      "  gpu = false;",
+      "  if (m.wantGpu) { try { asr = await pipeline('automatic-speech-recognition', m.repo, { device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' }, progress_callback: cb }); gpu = true; } catch (e) { asr = null; files = {}; } }",
+      "  if (!asr) asr = await pipeline('automatic-speech-recognition', m.repo, { dtype: 'q8', progress_callback: cb });",
+      "  try { await asr(new Float32Array(16000), m.multi ? { language: m.language, task: 'transcribe' } : {}); } catch (e) {}",
+      "  postMessage({ type: 'ready', gpu: gpu });",
+      "}",
+      "onmessage = async function (e) {",
+      "  var m = e.data;",
+      "  try {",
+      "    if (m.type === 'load') await load(m);",
+      "    else if (m.type === 'read') { var t0 = performance.now(); var r = await asr(m.audio, m.multi ? { chunk_length_s: 30, language: m.language, task: 'transcribe' } : { chunk_length_s: 30 }); postMessage({ type: 'text', id: m.id, text: r.text, ms: performance.now() - t0 }); }",
+      "  } catch (err) { postMessage({ type: 'error', id: m.id, message: String((err && err.message) || err) }); }",
+      "};"
+    ].join('\n');
+    var worker = null, wkey = '', wready = null, rcb = {}, rid = 0, gpuOn = false, lastMs = 800;
+    function repoNow() { return 'onnx-community/' + VM[vmSel.value][0] + (vlSel.value === 'es' ? '' : '.en'); }
+    function sizeNow(g) { return VM[vmSel.value][g ? 2 : 1] + ' MB'; }
     function loadModel() {
-      var key = vmSel.value, lang = vlSel.value, ck = key + lang;
-      if (asr && asrKey === ck) return Promise.resolve(asr);
-      var files = {};
-      say('Loading the voice model on this computer (about ' + VM[key][1] + ', only the first time)…');
-      return import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2').then(function (TF) {
-        TF.env.allowLocalModels = false;
-        return TF.pipeline('automatic-speech-recognition', lang === 'es' ? VM[key][0].replace('.en', '') : VM[key][0], { progress_callback: function (e) {
-          if (e && e.status === 'progress' && e.total) { files[e.file] = [e.loaded, e.total]; var l = 0, n = 0; Object.keys(files).forEach(function (k) { l += files[k][0]; n += files[k][1]; }); say('Downloading the voice model, once: ' + Math.round(100 * l / n) + ' %'); }
-        } });
-      }).then(function (p) { asr = p; asrKey = ck; return p; });
+      var key = vmSel.value + vlSel.value;
+      if (worker && wkey === key && wready) return wready;
+      if (worker) { worker.terminate(); worker = null; }
+      wkey = key;
+      var p = new Promise(function (ok, no) {
+        var w;
+        try { w = new Worker(URL.createObjectURL(new Blob([WCODE], { type: 'text/javascript' })), { type: 'module' }); } catch (e) { no(e); return; }
+        worker = w;
+        w.onmessage = function (e) {
+          var m = e.data;
+          if (m.type === 'progress') say('Downloading the voice model, once: ' + m.pct + ' %');
+          else if (m.type === 'ready') { gpuOn = m.gpu; ok(w); }
+          else if (m.type === 'text') { var c = rcb[m.id]; if (c) { delete rcb[m.id]; c.ok(m); } }
+          else if (m.type === 'error') { if (m.id != null && rcb[m.id]) { rcb[m.id].no(new Error(m.message)); delete rcb[m.id]; } else no(new Error(m.message)); }
+        };
+        w.onerror = function (e) { no(new Error(e && e.message ? e.message : 'the voice worker could not start')); };
+        gpuProbe().then(function (g) {
+          say('Loading the voice model on this computer (' + sizeNow(g) + ', only the first time; ' + (g ? 'using the graphics card' : 'using the processor') + ')…');
+          w.postMessage({ type: 'load', repo: repoNow(), wantGpu: g, expect: VM[vmSel.value][g ? 2 : 1], multi: vlSel.value === 'es', language: 'spanish' });
+        });
+      });
+      wready = p; p.catch(function () { if (wready === p) { wready = null; if (worker) { worker.terminate(); worker = null; } } });
+      return p;
     }
-    /* all the samples so far -> 16 kHz mono (linear interpolation; the capture runs at the sound card's own rate) */
+    /* the blocks of samples (at the sound card's own rate) -> 16 kHz mono (linear interpolation) */
     function to16k(blocks, sr) {
       var n = 0, i; blocks.forEach(function (b) { n += b.length; });
       var x = new Float32Array(n), o = 0; blocks.forEach(function (b) { x.set(b, o); o += b.length; });
@@ -418,22 +460,26 @@
       for (i = 0; i < m; i++) { var pos = i * r, k = Math.floor(pos), f = pos - k; y[i] = x[k] * (1 - f) + (k + 1 < n ? x[k + 1] : x[k]) * f; }
       return y;
     }
+    function tailBlocks(blocks, sr, secs) { var out = [], n = 0; for (var i = blocks.length - 1; i >= 0 && n < sr * secs; i--) { out.unshift(blocks[i]); n += blocks[i].length; } return out; }
     function read(x) {
       var peak = 0; for (var i = 0; i < x.length; i += 8) { var v = Math.abs(x[i]); if (v > peak) peak = v; }
       if (x.length < 8000 || peak < 0.02) return Promise.resolve('');
-      return asr(x, vlSel.value === 'es' ? { chunk_length_s: 30, language: 'spanish', task: 'transcribe' } : { chunk_length_s: 30 }).then(function (r) { return String((r && r.text) || '').replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\s+/g, ' ').trim(); });
+      return loadModel().then(function (w) {
+        return new Promise(function (ok, no) { var id = ++rid; rcb[id] = { ok: ok, no: no }; w.postMessage({ type: 'read', id: id, audio: x, multi: vlSel.value === 'es', language: 'spanish' }, [x.buffer]); });
+      }).then(function (m) { lastMs = m.ms; return String(m.text || '').replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\s+/g, ' ').trim(); });
     }
     function meter(v) { var n = Math.min(12, Math.round(Math.sqrt(v) * 28)), s = ''; for (var i = 0; i < 12; i++) s += i < n ? '▮' : '▯'; return s; }
     function showLive() {
       if (!cap) return;
-      var txt = cap.heard ? '“' + cap.heard + '”' : '(nothing written yet: the words appear here every two seconds)';
-      box.hidden = false; box.textContent = 'Listening  ' + meter(cap.level) + '   ' + (cap.loud ? 'sound is arriving' : 'no sound yet: check the microphone') + '.  I hear: ' + txt + '   — press the microphone again to stop.';
+      var txt = cap.heard ? '“' + cap.heard + '”' : (cap.reading ? '(reading…)' : '(nothing written yet)');
+      box.hidden = false; box.textContent = 'Listening  ' + meter(cap.level) + '   ' + (cap.loud ? 'sound is arriving' : 'no sound yet: check the microphone') + '.  I hear: ' + txt + (cap.reading && cap.heard ? '  …' : '') + '   — press the microphone again to stop.';
     }
-    function tick() {
-      if (!cap || cap.reading || cap.n < cap.sr * 0.8) return;
-      cap.reading = true;
-      var c = cap;
-      read(to16k(c.blocks.slice(), c.sr)).then(function (s) { if (cap === c) { c.heard = heardAs(s); if (c.heard) q.value = c.heard; showLive(); } }, function () {}).then(function () { c.reading = false; });
+    function schedule(c) { c.timer = setTimeout(function () { tick(c); }, Math.max(600, Math.min(3000, lastMs * 0.8))); }
+    function tick(c) {
+      if (cap !== c) return;
+      if (c.reading || c.n - c.readN < c.sr * 0.5 || c.n < c.sr * 0.8) { schedule(c); return; }
+      c.reading = true; c.readN = c.n; showLive();
+      read(to16k(tailBlocks(c.blocks, c.sr, 12), c.sr)).then(function (s) { if (cap === c) { c.heard = heardAs(s); if (c.heard) q.value = c.heard; } }, function () {}).then(function () { c.reading = false; if (cap === c) { showLive(); schedule(c); } });
     }
     function finish(text) {
       reset();
@@ -442,12 +488,12 @@
     }
     function stopRec() {
       if (!cap) return;
-      var c = cap; cap = null; clearInterval(c.iv);
+      var c = cap; cap = null; clearTimeout(c.timer);
       try { c.stream.getTracks().forEach(function (t) { t.stop(); }); c.ctx.close(); } catch (e) {}
       mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.disabled = true;
       say('Turning your voice into text on this computer…');
-      var x = to16k(c.blocks, c.sr), wait = function () { return c.reading ? new Promise(function (ok) { setTimeout(ok, 150); }).then(wait) : null; };
-      Promise.resolve(wait()).then(function () { return read(x); }).then(finish, function (err) { reset(); say('Voice did not work (' + (err && err.message ? err.message : err) + '). You can type the question.'); });
+      var wait = function () { return c.reading ? new Promise(function (ok) { setTimeout(ok, 120); }).then(wait) : null; };
+      Promise.resolve(wait()).then(function () { return read(to16k(c.blocks, c.sr)); }).then(finish, function (err) { reset(); say('Voice did not work (' + (err && err.message ? err.message : err) + '). You can type the question.'); });
     }
     var WORKLET = 'class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.n=0;}process(i){var c=i[0]&&i[0][0];if(c){this.b.push(c.slice(0));this.n+=c.length;if(this.n>=2048){var o=new Float32Array(this.n),k=0;for(var j=0;j<this.b.length;j++){o.set(this.b[j],k);k+=this.b[j].length;}this.port.postMessage(o,[o.buffer]);this.b=[];this.n=0;}}return true;}}registerProcessor("pe-rec",P);';
     function listen() {
@@ -464,14 +510,14 @@
         var src = ctx.createMediaStreamSource(stream), node = new root.AudioWorkletNode(ctx, 'pe-rec'), mute = ctx.createGain();
         mute.gain.value = 0; src.connect(node); node.connect(mute); mute.connect(ctx.destination);
         if (ctx.state === 'suspended') ctx.resume();
-        cap = { stream: stream, ctx: ctx, sr: ctx.sampleRate, blocks: [], n: 0, level: 0, loud: false, heard: '', reading: false, iv: null, t0: Date.now() };
+        cap = { stream: stream, ctx: ctx, sr: ctx.sampleRate, blocks: [], n: 0, readN: 0, level: 0, loud: false, heard: '', reading: false, timer: null, t0: Date.now() };
         node.port.onmessage = function (e) {
           if (!cap) return; var b = e.data, s = 0, i; for (i = 0; i < b.length; i++) s += b[i] * b[i];
           var rms = Math.sqrt(s / b.length); cap.level = rms; if (rms > 0.01) cap.loud = true;
           cap.blocks.push(b); cap.n += b.length; showLive();
           if (Date.now() - cap.t0 > 20000) stopRec();
         };
-        cap.iv = setInterval(tick, 2000);
+        schedule(cap);
         mic.disabled = false; mic.classList.add('on'); mic.setAttribute('aria-pressed', 'true'); showLive();
       }).catch(function (err) {
         try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); if (ctx) ctx.close(); } catch (e) {}
@@ -485,7 +531,7 @@
       if (busy) return;
       if (agreed) { listen(); return; }
       box.hidden = false;
-      box.innerHTML = 'Voice runs on this computer. Your audio is not sent to any service. The first time, the page downloads the speech model you chose (Whisper, about ' + VM[vmSel.value][1] + ', from Hugging Face) and keeps it in your browser. ';
+      box.innerHTML = 'Voice runs on this computer. Your audio is not sent to any service. The first time, the page downloads the speech model you chose (Whisper, about ' + sizeNow(gpuKnown) + ', from Hugging Face) and keeps it in your browser. ';
       var ok = document.createElement('button'), no = document.createElement('button');
       ok.type = no.type = 'button'; ok.textContent = 'Download and use voice'; no.textContent = 'Cancel'; box.appendChild(ok); box.appendChild(no);
       ok.onclick = function () { agreed = true; box.hidden = true; listen(); }; no.onclick = function () { box.hidden = true; };
