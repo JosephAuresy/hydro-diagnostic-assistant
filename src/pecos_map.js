@@ -55,6 +55,7 @@
     '#pecosRoot .pe-msg{padding:7px 11px;border-radius:10px;font-size:13.5px;max-width:92%}' +
     '#pecosRoot .pe-msg.me{align-self:flex-end;background:var(--accent-bg);border:1px solid var(--accent)}' +
     '#pecosRoot .pe-msg.bot{align-self:flex-start;background:var(--surface-1);border:1px solid var(--border)}' +
+    '#pecosRoot .pe-msg .pe-ul{margin:6px 0;padding-left:18px}#pecosRoot .pe-msg .pe-ul li{margin:6px 0}' +
     '#pecosRoot .pe-msg table{border-collapse:collapse;margin:4px 0}#pecosRoot .pe-msg td{padding:1px 12px 1px 0}' +
     '#pecosRoot .pe-kap{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:2px 0 8px}#pecosRoot .pe-kap input{width:150px}' +
     '#pecosRoot .pe-why{margin-top:8px;font-size:12.5px;border-top:1px dashed var(--border);padding-top:6px}#pecosRoot .pe-why summary{cursor:pointer;color:var(--accent-text)}#pecosRoot .pe-why p{margin:6px 0}' +
