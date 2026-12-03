@@ -36,7 +36,41 @@
     return [parseFloat(m[1]), /mgd|mgal|million/.test(m[2]) ? 'mgd' : 'm3s'];
   }
 
+  /* SPANISH. A fixed phrase map from Spanish to the English grammar below (no translation model, nothing sent anywhere): the same parser then reads the result. It covers the
+     questions of this page: release a volume at a site, compare sites, what reaches a gauge, the periods, which runs exist, land use of a subbasin, where is a place. */
+  var ES_NUM = { cero: 0, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, quince: 15, veinte: 20, veinticinco: 25, treinta: 30, cincuenta: 50 };
+  var ES_LET = { a: 'A', b: 'B', be: 'B', ve: 'B', c: 'C', ce: 'C', se: 'C' };
+  function unaccent(s) { return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function looksSpanish(s) {
+    return /[¿¡ñ]/.test(String(s)) || /\b(sitios?|liber\w+|descarg\w+|vierto|verter|vertido|millones|galones|compara|comparar|comparacion|comparamos|que pasa|que ocurre|que sucede|cuanto|cuanta|rio abajo|aguas abajo|verano|ano seco|sequia|caudal|corridas|escenarios|subcuenca|uso del suelo|uso de suelo|desembocadura|presa|donde esta|todos los anos|ochenta)\b/.test(unaccent(s));
+  }
+  function esToEn(s) {
+    var t = ' ' + unaccent(s).replace(/[¿?¡!;:()"]/g, ' ').replace(/(\d),(\d)/g, '$1.$2').replace(/\s+/g, ' ') + ' ';
+    t = t.replace(/\bcero (?:punto|coma) ochenta y cuatro\b/g, '0.84').replace(/\bveinte y cinco\b/g, '25')
+         .replace(/\b(cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinticinco|veinte|treinta|cincuenta)\b/g, function (m, w) { return ES_NUM[w]; })
+         .replace(/(\d+) (?:punto|coma) ((?:\d )*\d)(?= |$)/g, function (m, a, b) { return a + '.' + b.replace(/ /g, ''); });
+    t = t.replace(/\bmillon(?:es)? de galon(?:es)? (?:por|al|cada|diarios?)(?: dia)?\b/g, 'mgd').replace(/\b(?:eme ?ge ?de|emegede|emejede|m ?g ?d)\b/g, 'mgd').replace(/\bmetros cubicos por segundo\b|\bm3 por segundo\b/g, 'm3/s');
+    t = t.replace(/\bsitios?\s+((?:a|b|be|ve|c|ce|se)(?:(?:\s*,\s*|\s+y\s+|\s+e\s+)(?:a|b|be|ve|c|ce|se))*)(?= |$)/g, function (m, list) {
+      var L = list.split(/\s*,\s*|\s+y\s+|\s+e\s+/).map(function (x) { return ES_LET[x]; });
+      return 'site ' + (L.length > 1 ? L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] : L[0]);
+    });
+    t = t.replace(/\b(en|desde)\s+((?:a|b|c|be|ce)(?:\s*,\s*(?:a|b|c|be|ce))*(?:\s+(?:y|e)\s+(?:a|b|c|be|ce))?)(?= |$)/g, function (m, prep, list) {      // "en A, B y C" with no word "sitio"
+      var L = list.split(/\s*,\s*|\s+y\s+|\s+e\s+/).map(function (x) { return ES_LET[x]; });
+      return (prep === 'desde' ? 'from ' : 'at ') + 'site ' + (L.length > 1 ? L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] : L[0]);
+    }).replace(/\bdesde\b/g, 'from');
+    t = t.replace(/\bque corridas\b|\bcuales corridas\b|\bque escenarios\b|\bcuales escenarios\b|\bcuales son las corridas\b|\bque simulaciones\b|\bque puedo preguntar\b/g, 'which runs')
+         .replace(/\buso (?:del|de) suelo\b|\bcobertura\b/g, 'land use').replace(/\bsub ?cuencas?\s+(\d+)/g, 'subbasin $1')
+         .replace(/\bque (?:pasa|ocurre|sucede|pasaria|efecto)\b/g, 'what happens').replace(/\bcuant[oa] (?:agua )?llega\w*\b|\bcuanto de la descarga llega\b/g, 'how much reaches').replace(/\bllega\w*\b/g, 'reaches')
+         .replace(/\brio abajo\b|\baguas abajo\b/g, 'downstream').replace(/\bcaudal\b/g, 'flow').replace(/\bcual sitio\b|\bque sitio es mejor\b|\bmejor sitio\b/g, 'which site').replace(/\bcompar\w+/g, 'compare')
+         .replace(/\bdonde (?:esta|queda)\b|\bmuestra\w*\b|\bmapa\b/g, 'where is').replace(/\b(?:la )?presa\b|\bel embalse\b/g, 'red bluff').replace(/\b(?:la )?desembocadura\b/g, 'mouth')
+         .replace(/\b(liber\w+|descarg\w+|vert\w+|solt\w+|echa\w*|agreg\w+|anad\w+)\b/g, 'release')
+         .replace(/\bano de sequia\b|\bano seco\b|\bsequia\b/g, 'dry year').replace(/\bde junio a septiembre\b|\bjunio a septiembre\b|\bverano\b/g, 'june to september')
+         .replace(/\btodos los anos\b|\bcada ano\b|\btodo el periodo\b|\btodo el registro\b/g, 'all years');
+    return t.replace(/\s+/g, ' ').trim();
+  }
+
   function parse(text, ctx) {
+    if (looksSpanish(text)) text = esToEn(text);
     var raw = String(text || '').slice(0, 300).replace(/\b(?:sites?\s+)?([ABC])\b(?![.'\u2019-])/g, 'site $1'), t = norm(raw), out = { intent: 'help', site: null, sites: [], reads: [], volume_mgd: null, volume_note: '', period: null, subbasin: null, missing: [], assumed: [], units: null };
     var ms = mentions(t), vol = number(t, true);
     var sb = /sub-?basins?\s*#?\s*(\d{1,4})/.exec(t);
@@ -317,14 +351,14 @@
       '<form id="peForm" class="pe-form"><input id="peQ" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Release 4.2 MGD at site A" aria-label="Your question"><button type="button" id="peMic" class="pe-mic" aria-label="Speak your question" title="Speak (optional)">&#127908;</button><button class="reveal" type="submit">Ask</button></form>' +
       '<label class="pe-kap">κ = cost of asking ÷ cost of a wrong answer <output id="peKo">0.30</output><input type="range" id="peK" min="0.05" max="0.5" step="0.05" value="0.3" aria-label="kappa"></label>' +
       '<div id="peVoiceBox" class="pe-voice" hidden></div>' +
-      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either. <label>Voice model <select id="peVM" aria-label="Voice model"><option value="tiny">Fast (about 40 MB)</option><option value="base" selected>Better (about 80 MB)</option><option value="small">Best for accents (about 250 MB)</option></select></label></p>' +
+      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either. <label>Voice language <select id="peVL" aria-label="Voice language"><option value="en">English</option><option value="es">Espa\u00f1ol</option></select></label> <label>Voice model <select id="peVM" aria-label="Voice model"><option value="tiny">Fast (about 40 MB)</option><option value="base" selected>Better (about 80 MB)</option><option value="small">Best for accents (about 250 MB)</option></select></label></p>' +
       '<div class="pe-chips" id="peChips"></div></div>';
     var log = document.getElementById('peLog'), q = document.getElementById('peQ'), pend = null;
     function add(cls, html, isText) { var d = document.createElement('div'); d.className = 'pe-msg ' + cls; if (isText) d.textContent = html; else d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
     function chips(list, into) { into.innerHTML = ''; list.forEach(function (x) { var b = document.createElement('button'); b.type = 'button'; b.textContent = x; b.onclick = function () { go(x); }; into.appendChild(b); }); }
     function go(text) {
       text = String(text).trim(); if (!text) return;
-      add('me', text, true); q.value = '';
+      add('me', looksSpanish(text) ? text + '  \u2192  ' + esToEn(text) : text, true); q.value = '';
       var p = parse(text), lone = /^(site\s*)?([abc])$/i.exec(text), vonly = /^\s*(\d+(?:\.\d+)?)\s*(mgd)?\s*$/i.exec(text), sonly = /^(all years|the dry year 2003|june to september)$/i.test(text.trim());
       if (pend && (lone || vonly || sonly || (p.intent === 'help' && (p.site || p.volume_mgd != null)))) {
         var m = { intent: pend.intent, site: pend.site, sites: pend.sites, compare: pend.compare, volume_mgd: pend.volume_mgd, period: pend.period };
@@ -352,6 +386,10 @@
        downloaded from Hugging Face and kept by the browser; after that no network is needed for the model. While you speak, the page shows the input level and re-reads what it
        has heard every two seconds, writing it into the question box; when you stop, it reads everything once more and asks. The words go through fixSpeech and the same parser as typed text. */
     var mic = document.getElementById('peMic'), box = document.getElementById('peVoiceBox'), agreed = false, asr = null, asrKey = '', cap = null, busy = false;
+    var vlSel = document.getElementById('peVL');
+    try { var sl = localStorage.getItem('pecosVoiceLang'); vlSel.value = sl === 'es' || sl === 'en' ? sl : (/^es/i.test(navigator.language || '') ? 'es' : 'en'); } catch (e) {}
+    vlSel.onchange = function () { try { localStorage.setItem('pecosVoiceLang', vlSel.value); } catch (e) {} };
+    var heardAs = function (s) { return vlSel.value === 'es' ? String(s).trim() : fixSpeech(s); };
     var VM = { tiny: ['Xenova/whisper-tiny.en', '40 MB'], base: ['Xenova/whisper-base.en', '80 MB'], small: ['Xenova/whisper-small.en', '250 MB'] }, vmSel = document.getElementById('peVM');
     try { var sv = localStorage.getItem('pecosVoiceModel'); if (sv && VM[sv]) vmSel.value = sv; } catch (e) {}
     vmSel.onchange = function () { try { localStorage.setItem('pecosVoiceModel', vmSel.value); } catch (e) {} };
@@ -360,16 +398,16 @@
     function say(msg) { box.hidden = false; box.textContent = msg; }
     function reset() { mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.disabled = !CAN; busy = false; }
     function loadModel() {
-      var key = vmSel.value;
-      if (asr && asrKey === key) return Promise.resolve(asr);
+      var key = vmSel.value, lang = vlSel.value, ck = key + lang;
+      if (asr && asrKey === ck) return Promise.resolve(asr);
       var files = {};
       say('Loading the voice model on this computer (about ' + VM[key][1] + ', only the first time)…');
       return import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2').then(function (TF) {
         TF.env.allowLocalModels = false;
-        return TF.pipeline('automatic-speech-recognition', VM[key][0], { progress_callback: function (e) {
+        return TF.pipeline('automatic-speech-recognition', lang === 'es' ? VM[key][0].replace('.en', '') : VM[key][0], { progress_callback: function (e) {
           if (e && e.status === 'progress' && e.total) { files[e.file] = [e.loaded, e.total]; var l = 0, n = 0; Object.keys(files).forEach(function (k) { l += files[k][0]; n += files[k][1]; }); say('Downloading the voice model, once: ' + Math.round(100 * l / n) + ' %'); }
         } });
-      }).then(function (p) { asr = p; asrKey = key; return p; });
+      }).then(function (p) { asr = p; asrKey = ck; return p; });
     }
     /* all the samples so far -> 16 kHz mono (linear interpolation; the capture runs at the sound card's own rate) */
     function to16k(blocks, sr) {
@@ -383,7 +421,7 @@
     function read(x) {
       var peak = 0; for (var i = 0; i < x.length; i += 8) { var v = Math.abs(x[i]); if (v > peak) peak = v; }
       if (x.length < 8000 || peak < 0.02) return Promise.resolve('');
-      return asr(x, { chunk_length_s: 30 }).then(function (r) { return String((r && r.text) || '').replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\s+/g, ' ').trim(); });
+      return asr(x, vlSel.value === 'es' ? { chunk_length_s: 30, language: 'spanish', task: 'transcribe' } : { chunk_length_s: 30 }).then(function (r) { return String((r && r.text) || '').replace(/[\[(][^\])]*[\])]/g, ' ').replace(/\s+/g, ' ').trim(); });
     }
     function meter(v) { var n = Math.min(12, Math.round(Math.sqrt(v) * 28)), s = ''; for (var i = 0; i < 12; i++) s += i < n ? '▮' : '▯'; return s; }
     function showLive() {
@@ -395,12 +433,12 @@
       if (!cap || cap.reading || cap.n < cap.sr * 0.8) return;
       cap.reading = true;
       var c = cap;
-      read(to16k(c.blocks.slice(), c.sr)).then(function (s) { if (cap === c) { c.heard = fixSpeech(s); if (c.heard) q.value = c.heard; showLive(); } }, function () {}).then(function () { c.reading = false; });
+      read(to16k(c.blocks.slice(), c.sr)).then(function (s) { if (cap === c) { c.heard = heardAs(s); if (c.heard) q.value = c.heard; showLive(); } }, function () {}).then(function () { c.reading = false; });
     }
     function finish(text) {
       reset();
       if (!text) { say('I did not hear any words. Press the microphone, speak, and press it again to stop. Or type the question.'); return; }
-      q.value = fixSpeech(text); box.hidden = true; go(q.value);
+      q.value = heardAs(text); box.hidden = true; go(q.value);
     }
     function stopRec() {
       if (!cap) return;
@@ -456,5 +494,5 @@
     add('bot', 'Hi. Tell me where to release the treated water and how much, and I will show what the runs of the model say. Examples are below.');
   }
 
-  root.PecosChat = { parse: parse, mount: mount, fixSpeech: fixSpeech, MGD: MGD };
+  root.PecosChat = { parse: parse, mount: mount, fixSpeech: fixSpeech, esToEn: esToEn, looksSpanish: looksSpanish, MGD: MGD };
 })(typeof window !== 'undefined' ? window : this);
