@@ -19,7 +19,8 @@
     '#peCutB .cb-chip{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;border:1px solid var(--border-strong)}' +
     '#peCutB .cb-visible{background:var(--accent-bg);border-color:var(--accent)}#peCutB .cb-absent{color:var(--muted)}#peCutB .cb-best{font-weight:700}' +
     '#peCutB .cb-dec{margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--surface-1);border:1px solid var(--border);font-size:14px}' +
-    '#peCutB .cb-ev{color:var(--muted);font-size:12.5px;max-width:720px;word-break:break-word}';
+    '#peCutB .cb-ev{color:var(--muted);font-size:12.5px;max-width:720px;word-break:break-word}' +
+    '@media (max-width:640px){#peCutB .cb-row label{flex-wrap:wrap;min-width:0;max-width:100%}#peCutB select{min-width:0;width:100%}#peCutB table{display:block;overflow-x:auto;max-width:100%}}';
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function f(x, d) { return Number(x).toFixed(d == null ? 3 : d); }
   function pc(x) { return (x * 100).toFixed(1) + ' %'; }

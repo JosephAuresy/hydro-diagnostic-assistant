@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pecos chat: questions and checks against the runs</title>
+<style>
+  body { font-family:-apple-system,"Segoe UI",Roboto,sans-serif; max-width:900px; margin:24px auto; padding:0 16px; line-height:1.5; }
+  .ok { color:#1c7a4d; font-weight:700; } .bad { color:#a63030; font-weight:700; }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+  table { border-collapse:collapse; } td, th { padding:3px 10px; border-bottom:1px solid #ccc; text-align:left; vertical-align:top; font-size:13px; }
+  #chat { position:absolute; left:-9999px; width:600px; }
+</style>
+</head>
+<body>
+<h1>Pecos chat: questions and checks against the runs</h1>
+<p>Loads the data and the chat of the page without the map (a stand-in for the map records what the chat asked of it), asks the questions below and checks the reply.
+Part A compares numbers with the finished runs (read from <code>PECOS_RESULTS</code>, not from the chat code). Part B asks about 40 questions in English and Spanish and checks what each reply must contain, that it is short,
+and that it offers the map and the charts where it should. Fetching nothing: open it from a server, for example <code>python -m http.server 8000</code> and
+<code>http://localhost:8000/tests/pecos_chat_questions.html</code>.</p>
+<p id="status">Running...</p>
+<table id="out"></table>
+<div id="chat"></div>
+<script src="../src/pecos_example_data.js"></script>
+<script src="../src/pecos_results.js"></script>
+<script src="../src/pecos_decision.js"></script>
+<script src="../src/pecos_effects_data.js"></script>
+<script src="../src/pecos_profile.js"></script>
+<script src="../src/pecos_reach.js"></script>
+<script src="../src/pecos_chat.js"></script>
+<script>
+(async function () {
+  var D = window.PECOS_EXAMPLE, RES = window.PECOS_RESULTS.runs, RC = window.PecosReach, MGD = 0.0438126, results = [], calls = [];
+  function rec(group, name, ok, why) { results.push({ group: group, name: name, ok: !!ok, why: why || '' }); }
+  function inRing(r, x, y) { var c = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { if (((r[i][1] > y) !== (r[j][1] > y)) && (x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0])) c = !c; } return c; }
+  D.subbasins.forEach(function (s) { var b = [1e9, 1e9, -1e9, -1e9]; s.rings.forEach(function (r) { r.forEach(function (p) { b[0] = Math.min(b[0], p[0]); b[2] = Math.max(b[2], p[0]); b[1] = Math.min(b[1], p[1]); b[3] = Math.max(b[3], p[1]); }); }); s.bb = b; });
+  var api = {
+    sites: D.sites, classes: D.classes,
+    site: function () { calls.push('site'); }, whole: function () { calls.push('whole'); }, base: function (k) { calls.push('base:' + k); }, annotate: function () { calls.push('annotate'); },
+    paintRiver: function (s) { calls.push(s ? 'paint' : 'unpaint'); }, onPick: function (fn) { api.pick = fn; }, focus: function () { calls.push('focus'); },
+    subbasinById: function (id) { return D.subbasins.filter(function (s) { return s.id === id; })[0]; },
+    subbasinAt: function (lon, lat) { return D.subbasins.filter(function (s) { return lon >= s.bb[0] && lon <= s.bb[2] && lat >= s.bb[1] && lat <= s.bb[3] && s.rings.some(function (r) { return inRing(r, lon, lat); }); })[0]; },
+    subbasin: function (id) { calls.push('sub:' + id); }
+  };
+  window.PecosChat.mount(document.getElementById('chat'), api);
+  var log = document.getElementById('peLog');
+
+  function ask(q) {
+    calls.length = 0; var n = log.querySelectorAll('.pe-msg.bot').length;
+    document.getElementById('peQ').value = q; document.getElementById('peForm').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    var bots = log.querySelectorAll('.pe-msg.bot'); if (bots.length <= n) return null;
+    var m = bots[bots.length - 1], c = m.cloneNode(true), more = c.querySelector('details.pe-more'), links = [].map.call(c.querySelectorAll('.pe-links button'), function (b) { return b.textContent; }),
+        chips = [].map.call(c.querySelectorAll('.pe-chips button'), function (b) { return b.textContent; });
+    ['details.pe-more', 'details.pe-why', '.pe-links', '.pe-chips'].forEach(function (s) { var e = c.querySelector(s); if (e) e.remove(); });
+    return { head: c.textContent.replace(/\s+/g, ' ').trim(), more: more ? more.textContent.replace(/\s+/g, ' ').trim() : '', links: links, chips: chips, calls: calls.slice() };
+  }
+  function run(era, sites, vol, sched) {
+    return RES.filter(function (r) { return r.era === era && r.schedule === (sched || 'all') && Object.keys(r.mgd).sort().join('') === sites && Object.keys(r.mgd).every(function (k) { return Math.abs(r.mgd[k] - vol) < 0.005; }); })[0];
+  }
+  function girvin(r) { return r.gauges.filter(function (g) { return g.site_no === '08446500'; })[0]; }
+
+  /* ---------------- Part A: numbers against the runs ---------------- */
+  ['recent', 'early'].forEach(function (era) {
+    [['A', 80], ['B', 69], ['C', 44]].forEach(function (s) {
+      [4.2, 10, 25].forEach(function (v) {
+        var r = run(era, s[0], v); if (!r) return; var g = girvin(r), est = RC.at(RC.from(s[1], era).share, 43) * 100;
+        rec('A', 'share at Girvin, ' + s[0] + ' ' + v + ' MGD ' + era, Math.abs(est - g.arrives_pct) < 0.6, 'profile ' + est.toFixed(2) + ' vs run ' + g.arrives_pct);
+      });
+    });
+    var abc = run(era, 'ABC', 4.2);
+    if (abc) {
+      var M = RC.mix([{ ch: 80, mgd: 4.2 }, { ch: 69, mgd: 4.2 }, { ch: 44, mgd: 4.2 }], era), s3 = RC.at(M.add, 43) / M.total * 100, g3 = girvin(abc);
+      rec('A', 'mix A+B+C 4.2 MGD at Girvin, ' + era, Math.abs(s3 - g3.arrives_pct) < 0.6, 'sum ' + s3.toFixed(2) + ' vs run ' + g3.arrives_pct);
+    }
+    rec('A', 'check against the real runs is within 0.5 points, ' + era, RC.checkPts(era) <= 0.5, 'checkPts ' + RC.checkPts(era));
+  });
+  var rA = run('recent', 'A', 10), r1 = ask('Release 10 MGD at site A'), gA = girvin(rA), mm = r1 && /Girvin gauge ([\d.]+) m.\/s arrives \((\d+) %/.exec(r1.head);
+  rec('A', 'answer for 10 MGD at A: flow at Girvin equals the run', mm && Math.abs(parseFloat(mm[1]) - gA.arrives_m3s) < 0.0011, mm ? mm[1] + ' vs ' + gA.arrives_m3s : 'no match in: ' + (r1 && r1.head));
+  rec('A', 'answer for 10 MGD at A: share of the release equals the run', mm && Math.abs(parseInt(mm[2], 10) - gA.arrives_pct_on) <= 0.5, mm ? mm[2] + ' vs ' + gA.arrives_pct_on : '');
+  var ri = ask('How much do I need to release at site A to get 0.3 m3/s at Girvin?'), mi = ri && /site A <b>/.test(ri.head) ? null : /site A ([\d.]+) MGD/.exec(ri && ri.head);
+  var back = mi ? RC.at(RC.from(80, 'recent').share, 43) * parseFloat(mi[1]) * MGD : null;
+  rec('A', 'volume needed: releasing it gives 0.3 m3/s back at Girvin', back != null && Math.abs(back - 0.3) < 0.01, mi ? mi[1] + ' MGD gives ' + (back && back.toFixed(3)) : 'no match in: ' + (ri && ri.head));
+  rec('A', 'slider of kappa starts above the ceiling of p_max', parseFloat(document.getElementById('peK').min) >= 0.15, 'min ' + document.getElementById('peK').min);
+
+  /* ---------------- Part B: the questions ---------------- */
+  var T = [
+    ['Release 4.2 MGD at site A', { has: [/Girvin gauge/, /Rio Grande/], links: ['Show on the map', 'Chart 1'], more: true, calls: ['paint'] }],
+    ['Release 10 MGD at site B in the dry year', { has: [/site B/, /dry year/] }],
+    ['Release 10 MGD at site A in June to September', { has: [/June to September/] }],
+    ['Release 10 MGD at site A in the earlier years 2003-2009', { has: [/2003.2009/] }],
+    ['Release 4.2 MGD at A, B and C', { has: [/sites A, B, C/] }],
+    ['Release 100,000 barrels per day at site A', { has: [/Release: site A/, /4\.2 MGD/] }],
+    ['Release 12,000 acre-feet per year at site A', { has: [/Release: site A/] }],
+    ['What happens at Pecos if we release 10 MGD at Orla?', { has: [/Release: site A/] }],
+    ['Compare sites A, B and C at 10 MGD', { has: [/compared/, /A <b>|A \d/, /B /, /C /], links: ['Chart 3'] }],
+    ['How far does the water go from site A?', { has: [/Still in the river/, /Girvin gauge/], links: ['Show on the map', 'Chart 1'], calls: ['paint'], more: true }],
+    ['How far does the water go from site B?', { has: [/site B/, /Still in the river/] }],
+    ['How far does the water go?', { has: [/of a release at A/, /of a release at B/, /of a release at C/] }],
+    ['Release 10 MGD at km 100', { has: [/Release 10 MGD/, /km/], links: ['Show on the map'], more: true }],
+    ['Release 5 MGD at A and 8 MGD at B', { has: [/13\.00 MGD together/], links: ['Show on the map'] }],
+    ['How much do I need to release at site A to get 0.3 m3/s at Girvin?', { has: [/To add/, /site A/], links: ['Show on the map'] }],
+    ['How much can I release at site A so that it is at most 50 % of the river at Girvin on the lowest-flow days?', { has: [/at most/, /site A/] }],
+    ['How many dry days would 4.2 MGD at site A leave at Girvin?', { has: [/almost no flow/], links: ['Chart 5'] }],
+    ['Which months matter most at Girvin for 10 MGD at site A?', { has: [/lowest in/], links: ['Chart 4'] }],
+    ['What do the permit applications add?', { has: [/0\.84/, /4\.2/, /5\.04/], links: ['Chart 5'] }],
+    ['Compare 2003-2009 and 2022-2025 for 10 MGD at site A', { has: [/both sets of years/] }],
+    ['How much reaches the Rio Grande from site B at 25 MGD?', { has: [/Rio Grande/] }],
+    ['Where is the water lost?', { not: [/did not find a question/], has: [/Still in the river|lost|gone/] }],
+    ['Slope and soil at Girvin', { has: [/slope/, /soil group/], calls: ['base:slope'], links: ['Show on the map'] }],
+    ['What is the elevation of subbasin 95?', { has: [/Subbasin 95/, /elevation/], calls: ['base:terrain'] }],
+    ['What is the land use of subbasin 95?', { has: [/Subbasin 95/], calls: ['base:landuse'] }],
+    ['Where is site C?', { has: [/channel 44/] }],
+    ['How reliable are these results?', { has: [/not calibrated/, /flow only/i], more: true }],
+    ['What can I ask?', { has: [/What you can ask/], minChips: 6, more: true }],
+    ['Which runs are there?', { has: [/28 runs/], more: true }],
+    ['How much is 4.2 MGD in barrels per day?', { has: [/barrels per day/] }],
+    ['¿Qué tan lejos llega el agua desde el sitio A?', { has: [/Still in the river/] }],
+    ['Libera 10 MGD en el sitio B', { has: [/Release: site B/] }],
+    ['Cuánto necesito liberar en el sitio A para tener 0.3 m3/s en Girvin', { has: [/To add/] }],
+    ['pendiente y suelo en Girvin', { has: [/soil group/] }],
+    ['Compara los sitios A, B y C a 10 MGD', { has: [/compared/] }],
+    ['Qué corridas hay', { has: [/28 runs/] }],
+    ['Release at site A', { has: [/How much water|schedule|Which/] }],
+    ['Release 10 MGD', { has: [/Which site/] }],
+    ['Release 7 MGD at site A', { has: [/no run at that volume|There is no run/] }],
+    ['asdf qwerty zzz', { has: [/did not find a question/] }]
+  ];
+  var maxHead = 0, maxQ = '';
+  T.forEach(function (t) {
+    var a = ask(t[0]), e = t[1], why = [];
+    if (!a) { rec('B', t[0], false, 'no reply'); return; }
+    if (/NaN|undefined|\[object|Infinity/.test(a.head + ' ' + a.more)) why.push('bad value in the text');
+    (e.has || []).forEach(function (re) { if (!re.test(a.head)) why.push('head lacks ' + re); });
+    (e.not || []).forEach(function (re) { if (re.test(a.head)) why.push('head has ' + re); });
+    (e.links || []).forEach(function (l) { if (!a.links.some(function (x) { return x.indexOf(l) >= 0; })) why.push('no link ' + l); });
+    (e.calls || []).forEach(function (c) { if (a.calls.indexOf(c) < 0) why.push('map call ' + c + ' missing (' + a.calls.join(',') + ')'); });
+    if (e.more && !a.more) why.push('no folded details');
+    if (e.minChips && a.chips.length < e.minChips) why.push('only ' + a.chips.length + ' quick replies');
+    if (a.head.length > 700 && !/What you can ask|How far to trust/.test(a.head)) why.push('head is long (' + a.head.length + ' characters)');
+    if (a.head.length > maxHead) { maxHead = a.head.length; maxQ = t[0]; }
+    rec('B', t[0], !why.length, why.join('; '));
+  });
+  /* a question that asks for a missing piece, then the piece alone */
+  ask('Release 10 MGD'); var fol = ask('B');
+  rec('B', 'follow-up: "Release 10 MGD" then "B"', fol && /Release: site B/.test(fol.head), fol ? fol.head.slice(0, 100) : 'no reply');
+  /* the buttons: the map one repeats what the answer did to the map */
+  var again = ask('Release 4.2 MGD at site A'); calls.length = 0;
+  var btn = [].filter.call(log.querySelectorAll('.pe-msg.bot:last-child .pe-links button'), function (b) { return /map/.test(b.textContent); })[0]; if (btn) btn.click();
+  rec('B', 'button "Show on the map" repeats the paint', btn && calls.indexOf('paint') >= 0 && calls.indexOf('focus') >= 0, 'calls ' + calls.join(','));
+
+  var bad = results.filter(function (r) { return !r.ok; });
+  document.getElementById('status').innerHTML = (bad.length ? '<span class="bad">FAIL ' + bad.length + '</span>' : '<span class="ok">PASS</span>') + ' &mdash; ' + (results.length - bad.length) + ' of ' + results.length +
+    ' checks hold. Longest head: ' + maxHead + ' characters (' + maxQ + ').';
+  document.getElementById('out').innerHTML = '<tr><th></th><th>group</th><th>check</th><th>detail</th></tr>' + results.map(function (r) {
+    return '<tr><td class="' + (r.ok ? 'ok' : 'bad') + '">' + (r.ok ? 'ok' : 'FAIL') + '</td><td>' + r.group + '</td><td>' + String(r.name).replace(/</g, '&lt;') + '</td><td>' + String(r.why).replace(/</g, '&lt;') + '</td></tr>'; }).join('');
+  window.__done = true;
+})().catch(function (e) { document.getElementById('status').innerHTML = '<span class="bad">ERROR</span> ' + e.message; window.__done = true; });
+</script>
+</body>
+</html>

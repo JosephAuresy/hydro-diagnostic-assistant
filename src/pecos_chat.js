@@ -12,9 +12,7 @@
   var ERA_LABEL = { recent: '2022–2025', early: '2003–2009' }, DRY_YEAR = { recent: 2024, early: 2003 };
   var PERIODS = { all: 'all year, every year', dry: 'the driest year only', summer: 'June to September only' };
   function periodText(period, era) { return period === 'dry' ? 'the dry year ' + DRY_YEAR[era || 'recent'] + ' only' : PERIODS[period]; }
-  var EXAMPLES = ['Release 4.2 MGD at site A', 'What happens at Pecos if we release 10 MGD at Orla?', 'Compare sites A, B and C at 10 MGD', 'Release 10 MGD at site A in June to September',
-                  'Release 4.2 MGD at A, B and C', 'Release 10 MGD at site B in the dry year', 'Release 10 MGD at site A in the earlier years 2003-2009', 'How much reaches the Rio Grande from site B at 25 MGD?',
-                  'What do the permit applications add?', 'How many dry days would 4.2 MGD at site A leave at Girvin?', 'What can I ask?', 'Which runs are there?', 'What is the land use of subbasin 95?'];
+  var EXAMPLES = ['Release 4.2 MGD at site A', 'Compare sites A, B and C at 10 MGD', 'How far does the water go from site A?', 'Release 10 MGD at km 100', 'How many dry days would 4.2 MGD at site A leave at Girvin?', 'What can I ask?'];
   var READ_KEY = { A: 'A_Orla', B: 'B_Pecos', C: 'C_Girvin', dam: 'RedBluff', sheffield: 'Sheffield', mouth: 'mouth' };
   function RUNS() { return (root.PECOS_RESULTS && root.PECOS_RESULTS.runs) || []; }
   function runKey(r) { return Object.keys(r.mgd).sort().join(''); }
@@ -49,7 +47,7 @@
   var ES_LET = { a: 'A', b: 'B', be: 'B', ve: 'B', c: 'C', ce: 'C', se: 'C' };
   function unaccent(s) { return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   function looksSpanish(s) {
-    return /[¿¡ñ]/.test(String(s)) || /\b(sitios?|liber\w+|descarg\w+|vierto|verter|vertido|millones|galones|compara|comparar|comparacion|comparamos|que pasa|que ocurre|que sucede|cuanto|cuanta|rio abajo|aguas abajo|verano|ano seco|sequia|caudal|corridas|escenarios|subcuenca|uso del suelo|uso de suelo|desembocadura|presa|donde esta|todos los anos|ochenta|permisos?|solicitud(?:es)?|barriles|dias secos|sin caudal|que meses|por mes|mensual(?:es)?|confiable|limitaciones|incertidumbre|ayuda|ejemplos|antes y ahora|ambos periodos)\b/.test(unaccent(s));
+    return /[¿¡ñ]/.test(String(s)) || /\b(sitios?|pendientes?|suelos?|elevacion|altitud|liber\w+|descarg\w+|vierto|verter|vertido|millones|galones|compara|comparar|comparacion|comparamos|que pasa|que ocurre|que sucede|cuanto|cuanta|rio abajo|aguas abajo|verano|ano seco|sequia|caudal|corridas|escenarios|subcuenca|uso del suelo|uso de suelo|desembocadura|presa|donde esta|todos los anos|ochenta|permisos?|solicitud(?:es)?|barriles|dias secos|sin caudal|que meses|por mes|mensual(?:es)?|confiable|limitaciones|incertidumbre|ayuda|ejemplos|antes y ahora|ambos periodos)\b/.test(unaccent(s));
   }
   function esToEn(s) {
     var t = ' ' + unaccent(s).replace(/[¿?¡!;:()"]/g, ' ').replace(/(\d),(\d)/g, '$1.$2').replace(/\s+/g, ' ') + ' ';
@@ -65,8 +63,11 @@
       var L = list.split(/\s*,\s*|\s+y\s+|\s+e\s+/).map(function (x) { return ES_LET[x]; });
       return (prep === 'desde' ? 'from ' : 'at ') + 'site ' + (L.length > 1 ? L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1] : L[0]);
     }).replace(/\bdesde\b/g, 'from');
+    t = t.replace(/\bhasta donde (?:llega|va|alcanza)\w*\b|\bque tan lejos (?:llega|va|alcanza)\w*\b|\bhasta que punto (?:llega|va|alcanza)\w*\b/g, 'how far').replace(/\bdonde se (?:pierde|pierden|infiltra|infiltran|va)\w*\b/g, 'where is it lost').replace(/\bkilometro\s*(\d+)/g, 'km $1').replace(/\bcanal\s*(\d+)/g, 'channel $1')
+         .replace(/\bcuanto (?:debo|necesito|tengo que|hay que|se debe|puedo)(?: liberar| soltar| descargar| echar)?\b/g, 'how much do i need to release').replace(/\bpara (?:tener|llegar a|lograr|obtener|conseguir)\b/g, 'to get')
+         .replace(/\ba lo sumo\b|\bcomo maximo\b|\bno mas de\b/g, 'at most');
     t = t.replace(/\bque corridas\b|\bcuales corridas\b|\bque escenarios\b|\bcuales escenarios\b|\bcuales son las corridas\b|\bque simulaciones\b/g, 'which runs')
-         .replace(/\buso (?:del|de) suelo\b|\bcobertura\b/g, 'land use').replace(/\bsub ?cuencas?\s+(\d+)/g, 'subbasin $1')
+         .replace(/\buso (?:del|de) suelo\b|\bcobertura\b/g, 'land use').replace(/\bpendientes?\b/g, 'slope').replace(/\bsuelos?\b/g, 'soil').replace(/\b(?:elevacion|altitud)\b/g, 'elevation').replace(/\b(slope|soil|elevation|terrain) y\b/g, '$1 and').replace(/\b(?:en|cerca de|de) (girvin|orla|sheffield|grandfalls|barstow)\b/g, 'at $1').replace(/\bsub ?cuencas?\s+(\d+)/g, 'subbasin $1')
          .replace(/\bque (?:pasa|ocurre|sucede|pasaria|efecto)\b/g, 'what happens').replace(/\bcuant[oa] (?:agua )?llega\w*\b|\bcuanto de la descarga llega\b/g, 'how much reaches').replace(/\bllega\w*\b/g, 'reaches')
          .replace(/\brio abajo\b|\baguas abajo\b/g, 'downstream').replace(/\bcaudal\b/g, 'flow').replace(/\bcual sitio\b|\bque sitio es mejor\b|\bmejor sitio\b/g, 'which site').replace(/\bcompar\w+/g, 'compare')
          .replace(/\bdonde (?:esta|queda)\b|\bmuestra\w*\b|\bmapa\b/g, 'where is').replace(/\b(?:la )?presa\b|\bel embalse\b/g, 'red bluff').replace(/\b(?:la )?desembocadura\b/g, 'mouth')
@@ -81,10 +82,30 @@
     return t.replace(/\s+/g, ' ').trim();
   }
 
+  var reachWords = {
+    reach: function (t) { return /\bhow far\b|\bwhere (?:does|do|will|would|is|are|did)\b[^?]*\b(?:lost|lose|loses|losing|go|goes|disappear\w*|vanish\w*|infiltrat\w*|seep\w*|end up|gone)\b|\b(?:lost|losses|loses|disappear\w*|vanish\w*|infiltrat\w*|seeps?|seepage)\b|\bhalf of (?:it|the water)\b|\bhow much (?:is |of it is )?(?:left|remains?|survives?)\b|\balong the river\b|\briver profile\b/.test(t); },
+  };
   function parse(text, ctx) {
     if (looksSpanish(text)) text = esToEn(text);
     var raw = String(text || '').slice(0, 300).replace(/(\d),(\d{3})\b/g, '$1$2').replace(/\b(\d+(?:\.\d+)?)\s*k\b/gi, function (m, n) { return n * 1000; }).replace(/\b(?:sites?\s+)?([ABC])\b(?![.'\u2019-])/g, 'site $1'), t = norm(raw), out = { intent: 'help', site: null, sites: [], reads: [], volume_mgd: null, volume_note: '', period: null, subbasin: null, missing: [], assumed: [], units: null };
     var ms = mentions(t), vol = number(t, true);
+    /* a point of the river: "km 100", "channel 60", or a gauge named as the place of the release; several volumes at several places ("5 MGD at A and 8 MGD at B") */
+    var kmM = /\bkm\s*(\d{1,3})\b|\b(\d{1,3})\s*km\b|\bkilomet\w*\s*(\d{1,3})\b/.exec(t), chM = /\bchannel\s*(\d{1,2})\b|\bch\s*(\d{1,2})\b/.exec(t), gaugeAt = /\b(?:at|from|near|in)\s+(grandfalls|sheffield)\b/.exec(t);
+    out.at = null;
+    if (chM) { var cn = parseInt(chM[1] || chM[2], 10); if (cn >= 1 && cn <= 81) out.at = { ch: cn }; }
+    else if (kmM && root.PecosReach && root.PecosReach.ready()) out.at = { ch: root.PecosReach.km2ch(parseFloat(kmM[1] || kmM[2] || kmM[3])) };
+    else if (gaugeAt && /\b(release|discharg|inject|put|add|place|what if)\w*/.test(t)) out.at = { ch: gaugeAt[1] === 'grandfalls' ? 57 : 23 };
+    var PL = { 'site a': 80, 'site b': 69, 'site c': 44, orla: 80, barstow: 69, girvin: 44 }, mixed = [], mm, seen = {};
+    function addMix(pl, v) { var km = /^km\s*(\d+)/.exec(pl), c = km ? (root.PecosReach && root.PecosReach.ready() ? root.PecosReach.km2ch(parseFloat(km[1])) : null) : PL[pl]; if (c && !seen[c]) { seen[c] = 1; mixed.push({ ch: c, mgd: parseFloat(v) }); } }
+    var re1 = /(\d+(?:\.\d+)?)\s*mgd\s*(?:at|in|from|to|on)?\s*(site [abc]|km\s*\d{1,3}|orla|barstow|girvin)\b/g, re2 = /(site [abc]|orla|barstow|girvin)\s*(?:with|gets|at|=)?\s*(\d+(?:\.\d+)?)\s*mgd\b/g;
+    while ((mm = re1.exec(t))) addMix(mm[2], mm[1]);
+    while ((mm = re2.exec(t))) addMix(mm[1], mm[2]);
+    out.mix = mixed.length >= 2 ? mixed : null;
+    /* the volume asked back from a target: "how much do I need to release at A to get 0.3 m3/s at Girvin", "...so that it is at most 50 % of the river at Girvin" */
+    var pctM = /(\d+(?:\.\d+)?)\s*(?:%|percent)/.exec(t), unM = /(\d+(?:\.\d+)?)\s*(?:m3\/s|m\^3\/s|m\u00b3\/s|cms)/.exec(t);
+    var inv = /\b(how much|what volume|what amount|how many mgd|how big)\b/.test(t) && /\b(need|needed|required|to (?:get|reach|have|give|add|keep|achieve|deliver|bring|provide|ensure|make)|so that|such that|at most|no more than|not more than|up to|maximum|max)\b/.test(t) && !!(unM || pctM);
+    out.target = unM ? { kind: 'added', m3s: parseFloat(unM[1]) } : (pctM ? { kind: 'cap', pct: parseFloat(pctM[1]) } : null);
+    out.target_ch = /grandfalls/.test(t) ? 57 : /sheffield/.test(t) ? 23 : /\b(?:mouth|rio grande)\b/.test(t) ? 1 : /\borla gauge\b|\bgauge at orla\b/.test(t) ? 79 : 43;
     var sb = /sub-?basins?\s*#?\s*(\d{1,4})/.exec(t);
     if (sb) out.subbasin = parseInt(sb[1], 10);
     out.volume_mgd = vol ? (vol[1] === 'mgd' ? vol[0] : vol[1] === 'bpd' ? vol[0] * 42 / 1e6 : vol[1] === 'afy' ? vol[0] / 1120.2 : vol[0] / MGD) : null;
@@ -123,12 +144,24 @@
     else if ((earlyY && recentY) || /\bthen and now\b|\bboth (periods|sets|eras)\b|\bover the years\b|\bearlier (vs|versus|and|than|compared)\b|\b(change|changes|changed|differ\w*) (over|between|across) (the )?(years|periods|time)\b/.test(t)) out.intent = 'eras';
     else if (/\b(dry days?|days? (of )?(no|zero) flow|no[- ]flow|zero flow|dr(y|ies) up|goes? dry|stops? flowing|how many days)\b/.test(t)) out.intent = 'drydays';
     else if (/\b(which|what) months?\b|\bmonth by month\b|\bmonthly\b|\bby month\b|\bseasonal\w*\b|\bwhen (is|are|does|do|would)\b.*\b(lowest|driest|most|least|matter|worst)\b/.test(t)) out.intent = 'months';
-    else if (/\bland ?use\b|\bland ?cover\b|\bcrops?\b|\bcropland\b|\bshrub\b|\brange\b|\bpasture\b|\bforest\b|\burban\b/.test(t)) out.intent = 'landuse';
+    else if (inv) out.intent = 'inverse';
+    else if (mixed.length >= 2) out.intent = 'mix';
+    else if (reachWords.reach(t)) out.intent = 'reach';
+    else if (out.at && /\b(release|discharg|inject|put|add|place|what if|what happens|effect|impact)\w*/.test(t)) out.intent = 'anywhere';
+    else if (/\bland ?use\b|\bland ?cover\b|\bcrops?\b|\bcropland\b|\bshrub\b|\brange\b|\bpasture\b|\bforest\b|\burban\b|\bslopes?\b|\bsteep\w*\b|\belevation\b|\bdem\b|\bterrain\b|\bsoils?\b|\bhydrologic group\b|\brunoff group\b|\bhrus?\b/.test(t)) {
+      out.intent = 'landuse';
+      out.layer = /\bslopes?\b|\bsteep\w*\b/.test(t) ? 'slope' : /\bsoils?\b|\bhydrologic group\b|\brunoff group\b/.test(t) ? 'soil' : /\belevation\b|\bdem\b|\bterrain\b/.test(t) ? 'terrain' : 'landuse';
+    }
     else if (/\bcompare\b|\bversus\b|\bvs\b|\bwhich site\b|\bbest site\b/.test(t)) out.intent = 'compare';
     else if (/\b(release|discharg|inject|put|add|place|what happens|effect|impact|downstream|reaches|how much water|dry year|drought|june|summer)\w*/.test(t) || (vol && out.site)) out.intent = 'release';
     else if (/\bwhere\b|\blocate\b|\bshow\b|\bzoom\b|\bgo to\b|\bfind\b|\bmap\b/.test(t) && ms.length) out.intent = 'where';
     if (out.intent === 'where' && !ms.length) out.intent = 'help';
 
+    if (out.intent === 'inverse') {
+      var isite = /\bsite ([abc])\b|\b(orla|barstow)\b/.exec(t);
+      out.site = isite ? (isite[1] ? isite[1].toUpperCase() : isite[2] === 'orla' ? 'A' : 'B') : null; out.sites = out.site ? [out.site] : [];
+      if (out.units && out.units[1] !== 'mgd') out.volume_mgd = null;
+    }
     var needsRun = out.intent === 'drydays' || out.intent === 'months';
     if (needsRun && !out.site) { var sm = /\bsite\s*([abc])\b/.exec(t); if (sm) { out.site = sm[1].toUpperCase(); out.sites = [out.site]; out.reads = out.reads.filter(function (g) { return g !== out.site; }); } }   // "4.2 MGD at site A ... at Girvin": the site named as a site is the release
     if (needsRun) {
@@ -143,7 +176,7 @@
       if (out.period == null) { out.period = 'all'; out.assumed.push('no schedule given, so a release on every day'); }
       defaultEra();
     }
-    if (needsRun) defaultEra();
+    if (needsRun || ['reach', 'anywhere', 'mix', 'inverse'].indexOf(out.intent) >= 0) defaultEra();
     if (out.intent === 'permits' && !out.era) { out.era = 'recent'; out.era_said = false; }
     if (out.intent === 'compare') {
       out.compare = tags.filter(function (g) { return ['A', 'B', 'C'].indexOf(g) >= 0; });
@@ -197,49 +230,65 @@
     keys.forEach(function (k) {
       var pt = run.points[k]; if (!(pt.release_mgd > 0)) return;
       var ch = pt.change_m3s[w[0]], rel = pt.release_mgd * MGD * tf, pc = rel > 0 ? ch / rel * 100 : null;
-      ann.push({ channel: pt.channel, text: NF(ch) + ' m\u00b3/s' });
+      ann.push({ channel: pt.channel, text: NF(ch) + ' m³/s' });
       if (want.length && want.indexOf(k) < 0) return;
-      rows.push('<tr><td>' + esc(pt.name) + ' <span class="muted">(ch ' + pt.channel + ')</span></td><td>' + (ch >= 0 ? '+' : '') + NF(ch) + ' m\u00b3/s</td><td>' + (pc == null ? '' : NF(pc, 1) + ' % of the release') + '</td></tr>');
+      rows.push('<tr><td>' + esc(pt.name) + ' <span class="muted">(ch ' + pt.channel + ')</span></td><td>' + (ch >= 0 ? '+' : '') + NF(ch) + ' m³/s</td><td>' + (pc == null ? '' : NF(pc, 1) + ' % of the release') + '</td></tr>');
     });
-    var html = '<br>' + I('Run ' + esc(dispId(run.id)) + ' \u00b7 ' + esc(run.basis) + ' \u00b7 ' + fmtVol(run.total_mgd) + ' = ' + run.acre_ft_per_year.toLocaleString('en-US') + ' acre-ft per year \u2248 ' + run.barrels_per_day.toLocaleString('en-US') + ' barrels per day.');
-    if (want.length && !rows.length) html += '<br>That place is upstream of the release: the model shows no change there.';
-    else html += '<br><b>Change in river flow, mean of ' + w[1] + '</b> (run minus the same model without the release):<table>' + rows.join('') + '</table>';
-    if (run.schedule !== 'all') html += I('The release is on ' + periodText(run.schedule, run.era).replace(' only', '') + (run.schedule === 'summer' ? ', so the mean over the whole period is a third of the release.' : '.') + ' Percentages are of the water released in that window.');
+    var more = I('Run ' + esc(dispId(run.id)) + ' · ' + esc(run.basis) + ' · ' + fmtVol(run.total_mgd) + ' = ' + run.acre_ft_per_year.toLocaleString('en-US') + ' acre-ft per year ≈ ' + run.barrels_per_day.toLocaleString('en-US') + ' barrels per day.');
+    if (want.length && !rows.length) more += '<br>That place is upstream of the release: the model shows no change there.';
+    else more += '<br><b>Change in river flow, mean of ' + w[1] + '</b> (run minus the same model without the release):<table>' + rows.join('') + '</table>';
+    if (run.schedule !== 'all') more += I('The release is on ' + periodText(run.schedule, run.era).replace(' only', '') + (run.schedule === 'summer' ? ', so the mean over the whole period is a third of the release.' : '.') + ' Percentages are of the water released in that window.');
+    var gv = run.gauges.filter(function (g) { return g.site_no === '08446500'; })[0] || run.gauges[run.gauges.length - 1];
     if (run.gauges.length && !want.length) {
       var gn = eraInfo(run.era).gauge_notes || {}, short = false, ew = ERA_LABEL[run.era];
-      html += '<br><b>At the USGS gauges</b> (observed flow, ' + ew + ', days with a record):<table><tr class="muted"><td></td><td>release arriving</td><td>observed median</td><td>release as share of the river: all days</td><td>lowest 10 % of days</td></tr>' + run.gauges.map(function (g) {
+      more += '<br><b>At the USGS gauges</b> (observed flow, ' + ew + ', days with a record):<table><tr class="muted"><td></td><td>release arriving</td><td>observed median</td><td>release as share of the river: all days</td><td>lowest 10 % of days</td></tr>' + run.gauges.map(function (g) {
         var nr = run.era === 'early' && run.schedule === 'dry' && gn[g.site_no];
         if (gn[g.site_no]) short = true;
-        return '<tr><td>' + esc(g.name) + '</td>' + (nr ? '<td colspan="4" class="muted">no gauge record in 2003 (it starts in mid-2007)</td>' : '<td>' + NF(g.arrives_m3s) + ' m\u00b3/s</td><td>' + NF(g.obs_median_m3s) + ' m\u00b3/s</td><td>' + NF(g.share_all_pct, 1) + ' %</td><td>' + NF(g.share_low10_pct, 1) + ' %</td>') + '</tr>'; }).join('') + '</table>';
+        return '<tr><td>' + esc(g.name) + '</td>' + (nr ? '<td colspan="4" class="muted">no gauge record in 2003 (it starts in mid-2007)</td>' : '<td>' + NF(g.arrives_m3s) + ' m³/s</td><td>' + NF(g.obs_median_m3s) + ' m³/s</td><td>' + NF(g.share_all_pct, 1) + ' %</td><td>' + NF(g.share_low10_pct, 1) + ' %</td>') + '</tr>'; }).join('') + '</table>';
       if (short && !(run.era === 'early' && run.schedule === 'dry')) notes.push('Grandfalls and Sheffield have gauge records only from mid-2007, so their shares rest on about 900 days.');
-      if (run.schedule !== 'all') {
-        var gv = run.gauges.filter(function (g) { return g.site_no === '08446500'; })[0] || run.gauges[run.gauges.length - 1];
-        notes.push('The shares average every day of ' + ew + ', including days with no release, so they are lower than during the release. While the water is released, ' + NF(gv.arrives_pct_on, 0) + ' % of it reaches ' + esc(gv.name) + '.');
-      }
-      html += observedTable(run);
+      if (run.schedule !== 'all') notes.push('The shares average every day of ' + ew + ', including days with no release, so they are lower than during the release. While the water is released, ' + NF(gv.arrives_pct_on, 0) + ' % of it reaches ' + esc(gv.name) + '.');
+      more += observedTable(run);
       if (run.era === 'recent') {
-        var ge = run.gauges.filter(function (g) { return g.site_no === '08446500'; })[0], bo = (eraInfo('recent').base_vs_usgs || []).filter(function (b) { return /Orla/.test(b.gauge); })[0];
-        notes.push('In 2022\u20132025 the observed river is very low' + (ge ? ' (median flow at Girvin ' + NF(ge.obs_median_m3s, 2) + ' m\u00b3/s' + (bo ? '; the Orla gauge reads zero on ' + NF(bo.obs_zero_days_pct, 0) + ' % of the days' : '') + ')' : '') +
-          ', so a release is a large part of it. The model\u2019s own flows are far above the gauges\u2019 in these years: read the changes, not the model\u2019s flows.');
+        var bo = (eraInfo('recent').base_vs_usgs || []).filter(function (b) { return /Orla/.test(b.gauge); })[0];
+        notes.push('In 2022–2025 the observed river is very low' + (gv ? ' (median flow at Girvin ' + NF(gv.obs_median_m3s, 2) + ' m³/s' + (bo ? '; the Orla gauge reads zero on ' + NF(bo.obs_zero_days_pct, 0) + ' % of the days' : '') + ')' : '') +
+          ', so a release is a large part of it. The model’s own flows are far above the gauges’ in these years: read the changes, not the model’s flows.');
       }
     }
-    api.annotate(ann);
-    if (root.PecosEffects) { root.PecosEffects.show(run.id); notes.push('The card “Effects on the river” below shows this run: how much stays in the river, the low flows, the months.'); }
     notes.push('Flow only (no salts yet), a developer build of the model, and sites that are channel centres: not a prediction and not a permit assessment.');
-    return html + '<br>' + I(notes.join(' '));
+    more += '<br>' + I(notes.join(' '));
+    var single = RC() && RC().ready() && Object.keys(run.site_channels).length === 1, k1 = single ? run.site_channels[Object.keys(run.site_channels)[0]] : null;
+    var paint = function () { if (single) api.paintRiver({ share: RC().from(k1, run.era).share, origin: k1, originText: 'release at ' + pointShort(k1), title: 'share of the release still in the river' }); };
+    api.annotate(ann); paint();
+    if (root.PecosEffects) root.PecosEffects.show(run.id);                            // the charts below follow the run
+    var res = '';
+    if (want.length) res = rows.length ? '<table>' + rows.join('') + '</table>' : 'That place is upstream of the release: the model shows no change there.';
+    else {
+      var mo = run.points.mouth, moCh = mo && mo.change_m3s[w[0]], relMean = run.total_mgd * MGD * tf;
+      if (gv && gv.arrives_m3s != null) res = 'At the Girvin gauge <b>' + NF(gv.arrives_m3s) + ' m³/s</b> arrives (<b>' + NF(gv.arrives_pct_on, 0) + ' %</b> of the release)' + (gv.share_low10_pct != null ? ', <b>' + NF(gv.share_low10_pct, 0) + ' %</b> of the river on the lowest-flow days' : '');
+      if (moCh != null && relMean > 0) res += (res ? '; ' : '') + '<b>' + NF(moCh / relMean * 100, 0) + ' %</b> reaches the Rio Grande';
+      res += '.';
+    }
+    var links = [mapLink(), chartLink(1, { run: run.id })];
+    if (run.gauges.length) links.push(chartLink(5, { run: run.id, gauge: '08446500' }));
+    return { head: res, more: more, links: links, map: function () { api.whole(); api.annotate(ann); paint(); } };
   }
   function compareAnswer(p, rs, said, api, I) {
-    var out = [], miss = [], ann = [];
+    var out = [], miss = [], ann = [], res = [], era = p.era || 'recent';
     rs.forEach(function (g) {
       var r = findRun([g], p.volume_mgd, p.period, p.era); if (!r) { miss.push(g); return; }
       var gi = r.gauges.filter(function (x) { return x.site_no === '08446500'; })[0], mo = r.points.mouth, w = runWindow(r)[0], rel = r.total_mgd * MGD * onFraction(r), ch = mo.change_m3s[w];
-      out.push('<tr><td>' + g + '</td><td>' + (gi ? NF(gi.arrives_m3s) + ' m\u00b3/s (' + NF(gi.arrives_pct_on, 0) + ' %)' : '') + '</td><td>' + (gi ? NF(gi.share_low10_pct, 1) + ' %' : '') + '</td><td>' + NF(ch) + ' m\u00b3/s (' + NF(ch / rel * 100, 0) + ' %)</td></tr>');
-      ann.push({ channel: r.site_channels[g], text: g + ' \u2192 mouth ' + NF(ch) + ' m\u00b3/s' });
+      out.push('<tr><td>' + g + '</td><td>' + (gi ? NF(gi.arrives_m3s) + ' m³/s (' + NF(gi.arrives_pct_on, 0) + ' %)' : '') + '</td><td>' + (gi ? NF(gi.share_low10_pct, 1) + ' %' : '') + '</td><td>' + NF(ch) + ' m³/s (' + NF(ch / rel * 100, 0) + ' %)</td></tr>');
+      res.push({ g: g, gi: gi && gi.arrives_pct_on, mo: ch / rel * 100 });
+      ann.push({ channel: r.site_channels[g], text: g + ' → mouth ' + NF(ch) + ' m³/s' });
     });
-    if (!out.length) { var vv = volumesFor(['B'], 'all', p.era); return { html: said + '<br>No run exists for that volume and schedule. Runs at each single site exist for ' + vv.join(', ') + ' MGD.', ask: vv.map(function (x) { return 'Compare sites A, B and C at ' + x + ' MGD'; }) }; }
+    if (!out.length) { var vv = volumesFor(['B'], 'all', p.era); return { html: 'No run exists for that volume and schedule. Runs at each single site exist for ' + vv.join(', ') + ' MGD.', ask: vv.map(function (x) { return 'Compare sites A, B and C at ' + x + ' MGD'; }) }; }
     api.annotate(ann);
-    return { html: said + '<br><table><tr class="muted"><td>site</td><td>reaches the Girvin gauge (share of the release)</td><td>release as share of the river at Girvin, lowest 10 % of days</td><td>reaches the mouth (share)</td></tr>' + out.join('') + '</table>' +
-      (miss.length ? I('No run for site ' + miss.join(', ') + ' at this volume.') + '<br>' : '') + I('Same volume released at each site on its own; mean of ' + ERA_LABEL[p.era || 'recent'] + '. Flow only; developer build; not a prediction.') };
+    var best = res.slice().sort(function (a, b) { return (b.gi || 0) - (a.gi || 0); })[0];
+    return { html: '<b>Sites ' + rs.join(', ') + ' compared, ' + fmtVol(p.volume_mgd) + '</b>, ' + ERA_LABEL[era] + ': share of the release that reaches the Girvin gauge ' + res.map(function (x) { return x.g + ' <b>' + NF(x.gi, 0) + ' %</b>'; }).join(', ') +
+        (best && res.length > 1 ? ' (most: site ' + best.g + ')' : '') + '; the Rio Grande ' + res.map(function (x) { return x.g + ' ' + NF(x.mo, 0) + ' %'; }).join(', ') + '.',
+      more: '<table><tr class="muted"><td>site</td><td>reaches the Girvin gauge (share of the release)</td><td>release as share of the river at Girvin, lowest 10 % of days</td><td>reaches the mouth (share)</td></tr>' + out.join('') + '</table>' +
+        (miss.length ? I('No run for site ' + miss.join(', ') + ' at this volume.') + '<br>' : '') + I('Same volume released at each site on its own; mean of ' + ERA_LABEL[era] + '. Flow only; developer build; not a prediction.'),
+      links: [mapLink(), chartLink(3, { vol: p.volume_mgd, run: (findRun([rs[0]], p.volume_mgd, p.period, p.era) || {}).id })], map: function () { api.whole(); api.annotate(ann); } };
   }
 
   /* ---- which run does the user mean? E1 to E4 of the design, applied to the words of the request ----------------------------------------------------------------
@@ -281,10 +330,15 @@
     var nm = function (g) { var x = siteBy(api, g); return x ? esc(x.name.replace(/^[A-C]\. /, '').replace(/ \(.*$/, '')) : g; }, bits = [];
     if (p.sites.length && p.missing.indexOf('site') < 0) bits.push(p.sites.length > 1 ? 'sites ' + p.sites.join(', ') + ' (each)' : 'site ' + p.sites[0] + ' (' + nm(p.sites[0]) + ')');
     if (p.volume_mgd != null) bits.push(fmtVol(p.volume_mgd));
-    bits.push(periodText(p.period, p.era) || 'schedule not said');
-    if (p.era) bits.push('years ' + ERA_LABEL[p.era]);
+    bits.push(p.period === 'all' ? 'every day' : (periodText(p.period, p.era) || 'schedule not said'));
+    if (p.era) bits.push(ERA_LABEL[p.era]);
     if (p.reads.length) bits.push('reading at ' + p.reads.map(nm).join(' and '));
-    return '<b>I understood:</b> a release, ' + bits.join(', ') + '.';
+    return '<b>Release: ' + bits.join(', ') + '.</b>';
+  }
+  function ceilP() {                                                               // highest p_max the constants allow: one run that matches exactly, nothing else
+    var PD = root.PecosDecision; if (!PD) return 1;
+    var r = PD.e1({ causes: ['x'] }, { verdicts: { x: 'visible' } }, DP, DP.s0, DP.T, DP.gamma, 'corrected');
+    return r.pi.filter(function (x) { return x[0] === 'x'; })[0][1];
   }
   function whyHtml(runs, calc, pi, m, kappa, thr, nets, verdicts, outcome) {
     var P = {}, rowsHtml = '', ruled = 0;
@@ -299,7 +353,7 @@
       '<table><tr class="muted"><td>run</td><td>what your words say</td><td>score z</td><td>probability</td></tr>' + rowsHtml + '</table>' +
       '<p><b>E2</b>: the largest probability is p_max = ' + (m.pmax * 100).toFixed(1) + ' % (' + esc(m.top === 'none' ? 'no run matches' : dispId(m.top)) + '). <b>E3</b>: with κ = ' + kappa.toFixed(2) + ' the tool answers when p_max ≥ 1 − κ = ' + (thr * 100).toFixed(0) + ' %. ' + outcome + '</p>';
     if (nets) h += '<p><b>E4</b>: net value of each question = value of the information − κ:</p><table>' + nets.map(function (n) { return '<tr><td>ask for the ' + n.slot + '</td><td>value ' + n.evoi.toFixed(3) + '</td><td>net ' + (n.evoi - kappa >= 0 ? '+' : '') + (n.evoi - kappa).toFixed(3) + '</td></tr>'; }).join('') + '</table>';
-    return h + '<p class="muted">Same equations and code as the Pecos case of the paper (parameters w 4, T 1, γ 0.5). Here the “causes” are the runs you might mean, not defects of the model: a proposed use, not a registered result. The reading of your words and the accuracy of your reply (95 %) are assumed.</p></details>';
+    return h + '<p class="muted">Same equations and code as the Pecos case of the paper (parameters w 4, T 1, γ 0.5). Here the “causes” are the runs you might mean, not defects of the model: a proposed use, not a registered result. The reading of your words and the accuracy of your reply (95 %) are assumed.</p><p><b>What p means.</b> It is the probability that this is the run you meant. It says nothing about how reliable the hydrology is: for that, see “How reliable are these results?”. Highest p reachable with these constants: ' + (ceilP() * 100).toFixed(0) + ' % (a single exact match), because “no run matches” keeps a fixed weight.</p></details>';
   }
   function decideRelease(p, api, I) {
     var runs = RUNS(), PD = root.PecosDecision;
@@ -314,10 +368,11 @@
       var run = runs.filter(function (r) { return r.id === m.top; })[0];
       if (p.missing.length) {                                                         // the words named no site or volume, but only one run fits: say so
         p.sites = Object.keys(run.mgd); p.site = p.sites[0]; p.volume_mgd = run.mgd[p.site]; p.missing = [];
-        p.assumed.push('site and volume taken from the run that fits your words'); said = understood(p, api) + ' ' + I('Assumed: ' + p.assumed.join('; ') + '.');
-      } else if (p.assumed.length) said += ' ' + I('Assumed: ' + p.assumed.join('; ') + '.');
+        p.assumed.push('site and volume taken from the run that fits your words'); said = understood(p, api);
+      }
       api.whole();
-      return { html: said + releaseTables(run, p, api, I) + whyHtml(runs, calc, pi, m, kappa, thr, null, verdicts, 'It answers.') };
+      var rt = releaseTables(run, p, api, I);
+      return { html: said + '<br>' + rt.head, more: (p.assumed.length ? I('Assumed: ' + p.assumed.join('; ') + '.') + '<br>' : '') + rt.more + whyHtml(runs, calc, pi, m, kappa, thr, null, verdicts, 'It answers.'), links: rt.links, map: rt.map };
     }
     api.whole();
     if (m.pmax >= thr) {                                                              // E3: "none of the known causes" is itself the answer
@@ -388,9 +443,11 @@
       return '<tr><td>' + r.total_mgd + ' MGD <span class="muted">(' + (note[r.total_mgd] || '') + ')</span></td><td>' + fmtN(r.barrels_per_day) + '</td><td>' + NF(g.arrives_m3s) + ' m³/s</td><td>' + NF(g.share_all_pct, 0) + ' % / ' + NF(g.share_low10_pct, 0) + ' %</td><td>' + NF(mo) + ' m³/s</td></tr>';
     }).join('');
     var o = E.observed && E.observed[era] && E.observed[era]['08446500'], r4 = rs.filter(function (r) { return r.total_mgd === 4.2; })[0], w = r4 && E.with_obs && E.with_obs[r4.id] && E.with_obs[r4.id]['08446500'];
-    return { html: '<b>The volumes of the real permit applications</b>, released at site A (Orla / Salt Creek), years ' + ERA_LABEL[era] + (p.era_said ? '' : ' <span class="muted">(assumed; add “2003–2009” for the earlier runs)</span>') + ':<table><tr class="muted"><td>volume</td><td>barrels per day</td><td>reaches the Girvin gauge</td><td>share of the observed river at Girvin: all days / lowest 10 % of days</td><td>reaches the Rio Grande</td></tr>' + rows + '</table>' +
-      (o && w ? 'At Girvin the observed median flow is ' + NF(o.fdc[4], 2) + ' m³/s; with 4.2 MGD added it would be ' + NF(w.fdc[4], 2) + ' m³/s, and the low flow (exceeded 90 % of days) ' + NF(o.fdc[6], 2) + ' → ' + NF(w.fdc[6], 2) + ' m³/s.<br>' : '') +
-      '<span class="muted">These are the volumes of the applications, not a review of them: the sites are channel centres, the model is not calibrated and the runs are flow only.</span>', ask: ['Release 4.2 MGD at site A', 'How many dry days would 4.2 MGD at site A leave at Girvin?'] };
+    return { html: '<b>Volumes of the real permit applications</b> (released at site A, ' + ERA_LABEL[era] + (p.era_said ? '' : ', assumed') + '): ' + rs.map(function (r) { return '<b>' + r.total_mgd + '</b>'; }).join(', ') + ' MGD.' +
+        (o && w ? ' With 4.2 MGD the observed median flow at Girvin goes from ' + NF(o.fdc[4], 2) + ' to <b>' + NF(w.fdc[4], 2) + ' m³/s</b>, and the low flow (exceeded 90 % of days) from ' + NF(o.fdc[6], 2) + ' to <b>' + NF(w.fdc[6], 2) + ' m³/s</b>.' : ''),
+      more: '<table><tr class="muted"><td>volume</td><td>barrels per day</td><td>reaches the Girvin gauge</td><td>share of the observed river at Girvin: all days / lowest 10 % of days</td><td>reaches the Rio Grande</td></tr>' + rows + '</table>' +
+        '<span class="muted">These are the volumes of the applications, not a review of them: the sites are channel centres, the model is not calibrated and the runs are flow only.</span>',
+      links: r4 ? [chartLink(5, { run: r4.id, gauge: '08446500' })] : [], ask: ['Release 4.2 MGD at site A', 'How many dry days would 4.2 MGD at site A leave at Girvin?'] };
   }
 
   function erasAnswer(p, api) {
@@ -401,20 +458,25 @@
       return [NF(g.arrives_pct_on, 0) + ' %', NF(mo / rel * 100, 0) + ' %', o ? NF(o.fdc[4], 2) + ' m³/s' : '', o && w ? NF(w.fdc[4], 2) + ' m³/s' : '', NF(g.share_all_pct, 0) + ' % / ' + NF(g.share_low10_pct, 0) + ' %'];
     }, ca = cell(a), cb = cell(b), lab = ['reaches the Girvin gauge (share of the release)', 'reaches the Rio Grande (share of the release)', 'observed median flow at Girvin', 'median flow at Girvin with the release added', 'release as share of the river at Girvin: all days / lowest 10 %'];
     var rows = lab.map(function (l, i) { return '<tr><td>' + l + '</td><td>' + ca[i] + '</td><td>' + cb[i] + '</td></tr>'; }).join('');
-    return { html: '<b>The same release in the two sets of years</b>: ' + (rs.length > 1 ? 'sites ' + rs.join(', ') + ' (each)' : 'site ' + rs[0]) + ', ' + fmtVol(vol) + ', ' + periodText(per, 'recent').replace(' only', '') + (p.assumed.length ? ' <span class="muted">(site A and 10 MGD if you did not say)</span>' : '') +
-      ':<table><tr class="muted"><td></td><td>2022–2025</td><td>2003–2009</td></tr>' + rows + '</table><span class="muted">What reaches Girvin is the same; the stretch below Girvin loses more in 2022–2025. The recent river is far lower, so the same water is a much bigger part of it.</span>' };
+    return { html: '<b>The same release in both sets of years</b> (' + (rs.length > 1 ? 'sites ' + rs.join(', ') + ' (each)' : 'site ' + rs[0]) + ', ' + fmtVol(vol) + '): reaches Girvin <b>' + ca[0] + '</b> in 2022–2025 and <b>' + cb[0] + '</b> in 2003–2009; reaches the Rio Grande ' + ca[1] + ' and ' + cb[1] + '. The recent river is far lower, so the same water is a much bigger part of it.',
+      more: '<table><tr class="muted"><td></td><td>2022–2025</td><td>2003–2009</td></tr>' + rows + '</table><span class="muted">What reaches Girvin is the same; the stretch below Girvin loses more in 2022–2025.</span>',
+      links: [chartLink(1, { run: a.id }), chartLink(1, { run: b.id })].map(function (l, i) { l.t = i ? '2003–2009' : '2022–2025'; return l; }) };
   }
 
   function dryDaysAnswer(p, api, I) {
     var r = resolveRun(p); if (r.reply) return r.reply;
-    var run = r.run, E = EFF(), rows = run.gauges.map(function (g) {
+    var run = r.run, E = EFF(), lines = [], key = null;
+    var rows = run.gauges.map(function (g) {
       var o = E.observed && E.observed[run.era][g.site_no], w = E.with_obs && E.with_obs[run.id] && E.with_obs[run.id][g.site_no]; if (!o || !w || !o.below) return '';
+      if (g.site_no === '08446500' || !key) key = { g: g, o: o, w: w };
       return '<tr><td>' + esc(g.name) + '</td><td>' + NF(o.below['0.01'], 0) + ' % → ' + NF(w.below['0.01'], 0) + ' %</td><td>' + NF(o.below['0.1'], 0) + ' % → ' + NF(w.below['0.1'], 0) + ' %</td><td class="muted">' + o.days + '</td></tr>';
     }).join('');
     api.whole();
-    return { html: understood(p, api) + (p.assumed.length ? ' ' + I('Assumed: ' + p.assumed.join('; ') + '.') : '') + '<br><b>Days with almost no flow, as observed and with this release added</b> (USGS gauges, ' + ERA_LABEL[run.era] + '; run ' + esc(dispId(run.id)) + '):' +
-      '<table><tr class="muted"><td></td><td>days under 0.01 m³/s (10 L/s)</td><td>days under 0.1 m³/s</td><td>days with a record</td></tr>' + rows + '</table>' +
-      I('Share of days, from the USGS flow of each day plus the change the run gives on that day. A gauge upstream of the release is not listed.' + (run.schedule !== 'all' ? ' This release is on only ' + periodText(run.schedule, run.era).replace(' only', '') + ', so the share of days is averaged over the whole window.' : '') + ' Flow only; developer build; not a prediction.') };
+    return { html: understood(p, api) + (key ? '<br>At the <b>' + esc(key.g.name) + '</b> gauge (' + ERA_LABEL[run.era] + '), days with almost no flow, observed → with this release: ' + (key.o.below['0.01'] >= 0.5 || key.w.below['0.01'] >= 0.5 ? 'under 0.01 m³/s <b>' + NF(key.o.below['0.01'], 0) + ' % → ' + NF(key.w.below['0.01'], 0) + ' %</b>; ' : '') + 'under 0.1 m³/s <b>' + NF(key.o.below['0.1'], 0) + ' % → ' + NF(key.w.below['0.1'], 0) + ' %</b> of the days.' : '<br>The gauges are upstream of this release, so their days do not change.'),
+      more: (p.assumed.length ? I('Assumed: ' + p.assumed.join('; ') + '.') + '<br>' : '') + '<b>Days with almost no flow, as observed and with this release added</b> (USGS gauges, ' + ERA_LABEL[run.era] + '; run ' + esc(dispId(run.id)) + '):' +
+        '<table><tr class="muted"><td></td><td>days under 0.01 m³/s (10 L/s)</td><td>days under 0.1 m³/s</td><td>days with a record</td></tr>' + rows + '</table>' +
+        I('Share of days, from the USGS flow of each day plus the change the run gives on that day. A gauge upstream of the release is not listed.' + (run.schedule !== 'all' ? ' This release is on only ' + periodText(run.schedule, run.era).replace(' only', '') + ', so the share of days is averaged over the whole window.' : '') + ' Flow only; developer build; not a prediction.'),
+      links: key ? [chartLink(5, { run: run.id, gauge: key.g.site_no })] : [] };
   }
 
   function monthsAnswer(p, api, I) {
@@ -430,18 +492,21 @@
       rows += '<tr><td>' + MONTH_NAME[i] + '</td><td>' + NF(o[i], 2) + '</td><td>' + NF(w[i], 2) + '</td><td>' + NF(sh, 0) + ' %</td></tr>';
     }
     api.whole();
-    return { html: understood(p, api) + (p.assumed.length ? ' ' + I('Assumed: ' + p.assumed.join('; ') + '.') : '') + '<br><b>Month by month at the ' + nm + ' gauge</b> (mean flow, m³/s; USGS ' + ERA_LABEL[run.era] + ', run ' + esc(dispId(run.id)) + '):' +
-      '<table><tr class="muted"><td></td><td>observed</td><td>with the release</td><td>release as share of the river</td></tr>' + rows + '</table>' +
-      (low >= 0 ? 'The river is lowest in <b>' + MONTH_NAME[low] + '</b> (' + NF(o[low], 2) + ' m³/s) and the release is the biggest part of it in <b>' + MONTH_NAME[best] + '</b>. ' : '') + I('Monthly means of the days with a record. Flow only; developer build; not a prediction.') };
+    var bsh = best >= 0 && w[best] > 0 ? (w[best] - o[best]) / w[best] * 100 : 0;
+    return { html: understood(p, api) + '<br>At the <b>' + nm + '</b> gauge (' + ERA_LABEL[run.era] + ') the river is lowest in <b>' + (low >= 0 ? MONTH_NAME[low] : '') + '</b>' + (low >= 0 ? ' (' + NF(o[low], 2) + ' m³/s)' : '') + ' and the release is the biggest part of it in <b>' + (best >= 0 ? MONTH_NAME[best] : '') + '</b> (' + NF(bsh, 0) + ' % of the river).',
+      more: (p.assumed.length ? I('Assumed: ' + p.assumed.join('; ') + '.') + '<br>' : '') + '<b>Month by month at the ' + nm + ' gauge</b> (mean flow, m³/s; USGS ' + ERA_LABEL[run.era] + ', run ' + esc(dispId(run.id)) + '):' +
+        '<table><tr class="muted"><td></td><td>observed</td><td>with the release</td><td>release as share of the river</td></tr>' + rows + '</table>' + I('Monthly means of the days with a record. Flow only; developer build; not a prediction.'),
+      links: [chartLink(4, { run: run.id, pt: GAUGE[site][1] })] };
   }
 
   function limitsAnswer() {
     var ri = eraInfo('recent'), bo = (ri.base_vs_usgs || []).filter(function (b) { return /Girvin/.test(b.gauge); })[0], wu = (ri.warmup_check || [])[2];
-    return { html: '<b>How far to trust these answers</b><ul class="pe-ul">' +
-      '<li><b>What they are.</b> Each answer is what a finished run of the Pecos SWAT+ model (with the GWFLOW groundwater module) gave. The page never runs the model and never makes up a number: with no run for your question it says so.</li>' +
-      '<li><b>Flow only.</b> No salinity or water quality yet.</li>' +
+    return { html: '<b>How far to trust these answers.</b> Each one is what a finished run of the Pecos SWAT+ model gave: <b>flow only</b>, a <b>model that is not calibrated</b> and a developer build. Points between the sites and mixes are estimates (they match the real runs to within ' + (reachReady() ? NF(Math.max(RC().checkPts('recent'), RC().checkPts('early')), 1) : '0.2') + ' points of percent where that can be checked). With no run for your question, it says so; it never makes up a number.',
+      more: '<ul class="pe-ul">' +
+      '<li><b>What they are.</b> The page never runs the model: every number is read from a finished run or from the USGS gauges with the change of the run added day by day.</li>' +
       '<li><b>The model is not calibrated.</b> ' + (bo ? 'In 2022–2025 its mean flow at Girvin is ' + NF(bo.sim_mean_m3s, 1) + ' m³/s against ' + NF(bo.obs_mean_m3s, 2) + ' observed' : 'Its flows are far above the gauges’') + ' (2.5 to 6 times in 2003–2009). That is why the answers use the <i>change</i> a release produces and add it to the observed river.</li>' +
       '<li><b>The same release gives the same share.</b> The share that reaches Girvin does not depend on the volume (0.84 to 25 MGD) or on the years, which makes it a stable result of the model, but it is still the model’s.</li>' +
+      '<li><b>Points between the sites and mixes are estimates.</b> Only A, B and C were run. For any other point the share is the one the nearest run upstream keeps down each stretch, and a mix is the sum of single-site results.</li>' +
       '<li><b>Developer build.</b> The runs use SWAT+ 62.0.1 with a patch that lets GWFLOW’s river exchange reach the streamflow; they have not yet been repeated with the corrected SWAT+ binary.</li>' +
       '<li><b>Warm-up.</b> ' + (wu ? 'Starting three years earlier changes the 2022–2025 base flow at Girvin by ' + NF(wu.diff_pct, 1) + ' %; ' : '') + 'whether it changes the share that arrives was not tested.</li>' +
       '<li><b>Scenarios, not permits.</b> The sites are channel centres and the volumes 10 and 25 MGD are illustrative; the page is not a permit assessment. Not included: climate change, other sources of water, effluent quality.</li></ul>', ask: ['What can I ask?', 'Which runs are there?'] };
@@ -449,12 +514,152 @@
 
   function askAnswer() {
     var G = function (who, qs) { return '<li><b>' + who + '</b><br>' + qs.map(function (q) { return '“' + q + '”'; }).join(' &middot; ') + '</li>'; };
-    return { html: '<b>What you can ask</b>, by who is asking. Everything is answered from the 28 finished runs (2022–2025 unless you name the years), in English or Spanish:<ul class="pe-ul">' +
+    return { html: '<b>What you can ask</b> (in English or Spanish; 2022–2025 unless you name the years): <b>where a release goes</b> along the river, <b>mixes</b> of releases, <b>how much to release</b> for a goal, <b>dry days</b>, <b>months</b>, the <b>permit volumes</b>, and the <b>land use, slope and soil</b> of a place. You can also click the river or a subbasin. Pick one:',
+      more: '<ul class="pe-ul">' +
       G('Reviewing a permit', ['What do the permit applications add?', 'Release 4.2 MGD at site A', 'How reliable are these results?']) +
       G('Living or farming downstream', ['How many dry days would 4.2 MGD at site A leave at Girvin?', 'Which months matter most at Girvin for 10 MGD at site A?', 'How much reaches the Rio Grande from site B at 25 MGD?']) +
       G('Planning where to release', ['Compare sites A, B and C at 10 MGD', 'Release 10 MGD at site B in the dry year', 'Release 10 MGD at site A in June to September']) +
       G('Operating a treatment plant', ['Release 100,000 barrels per day at site A', 'How much is 4.2 MGD in barrels per day?', 'Release 12,000 acre-feet per year at site A']) +
-      G('Comparing then and now', ['Compare 2003–2009 and 2022–2025 for 10 MGD at site A']) + '</ul>', ask: ['What do the permit applications add?', 'How many dry days would 4.2 MGD at site A leave at Girvin?', 'Which months matter most at Girvin for 10 MGD at site A?', 'Release 100,000 barrels per day at site A', 'Compare 2003-2009 and 2022-2025 for 10 MGD at site A', 'How reliable are these results?'] };
+      G('Landowners, ranchers', ['Slope and soil at Girvin', 'What is the elevation of subbasin 95?']) +
+      G('Looking along the river', ['How far does the water go from site A?', 'Where is the water lost?', 'Release 10 MGD at km 100 (or click the river)']) +
+      G('Sizing a release', ['How much do I need to release at site A to get 0.3 m³/s at Girvin?', 'Release 5 MGD at A and 8 MGD at B']) +
+      G('Comparing then and now', ['Compare 2003–2009 and 2022–2025 for 10 MGD at site A']) + '</ul>', ask: ['How far does the water go from site A?', 'Release 10 MGD at km 100', 'Release 5 MGD at A and 8 MGD at B', 'How much do I need to release at site A to get 0.3 m³/s at Girvin?', 'What do the permit applications add?', 'How many dry days would 4.2 MGD at site A leave at Girvin?', 'Slope and soil at Girvin', 'How reliable are these results?'] };
+  }
+
+  /* ---- where the water goes along the river (PecosReach, the profile of the 81 channels): how far it goes, a release at any point, mixes of releases, the volume needed ---- */
+  var SITE_CH = { A: 80, B: 69, C: 44 };
+  var CHART_LABEL = { 1: 'Chart 1: how much stays in the river', 2: 'Chart 2: flow curve', 3: 'Chart 3: which site raises the flow', 4: 'Chart 4: month by month', 5: 'Chart 5: observed river with the release' };
+  function RC() { return root.PecosReach; }
+  function reachReady() { return RC() && RC().ready(); }
+  function pointName(ch) { return { 80: 'site A (Orla / Salt Creek)', 69: 'site B (Pecos / Barstow)', 44: 'site C (Girvin)' }[ch] || ('km ' + NF(RC().chInfo(ch).km, 0) + ' (channel ' + ch + ')'); }
+  function pointShort(ch) { return { 80: 'site A', 69: 'site B', 44: 'site C' }[ch] || ('km ' + NF(RC().chInfo(ch).km, 0)); }
+  function releasePts(p) {                               // [{ch}] the release points the words name
+    if (p.at) return [{ ch: p.at.ch }];
+    var s = (p.sites || []).length ? p.sites : (p.site ? [p.site] : []);
+    return s.filter(function (g) { return SITE_CH[g]; }).map(function (g) { return { ch: SITE_CH[g] }; });
+  }
+  function shareNotes(share, k) {                         // a label where the share is below 100 % and has changed since the last label
+    var last = null;
+    return RC().places(k).filter(function (pl) { var v = Math.round(RC().at(share, pl.ch) * 100), keep = RC().at(share, pl.ch) < 0.995 && v !== last; if (keep) last = v; return keep; }).map(function (pl) { return { channel: pl.ch, text: NF(RC().at(share, pl.ch) * 100, 0) + ' %' }; });
+  }
+  function gaugeObs(era, ch) {                           // the observed river at a gauge in this set of years (from any run of the era)
+    var r = RUNS().filter(function (x) { return x.era === era; })[0]; if (!r) return null;
+    return r.gauges.filter(function (g) { return g.channel === ch; })[0] || null;
+  }
+  var TARGET_NAME = { 79: 'the Orla gauge', 69: 'Pecos / Barstow', 57: 'the Grandfalls gauge', 43: 'the Girvin gauge', 23: 'the Sheffield gauge', 1: 'the mouth at the Rio Grande' };
+  function lossList(k, era, I) {                         // the stretches where the model loses water, below channel k
+    var L = RC().losses(RC().from(80, era).share, 80).filter(function (l) { return l.ch0 < k; });
+    if (!L.length) return '<br>' + I('The model loses no water below this point.');
+    return '<br><b>Where the model loses water</b> (net loss: the model does not say how much is seepage to the aquifer and how much evaporation):<ul class="pe-ul">' + L.map(function (l) {
+      return '<li>' + (l.ch0 === l.ch1 ? 'channel ' + l.ch0 : 'channels ' + l.ch0 + '–' + l.ch1) + ', km ' + NF(l.km0, 0) + '–' + NF(l.km1, 0) + (l.ch1 === 1 ? ' (the last channel, which ends at the Rio Grande)' : '') + ': <b>' + NF(l.rel * 100, 0) + ' %</b> of the water that arrives there is lost</li>';
+    }).join('') + '</ul>' + I('Everywhere else the model passes the water on unchanged, so the loss falls in few places rather than building up gradually. Why it falls there has not been checked yet; take it as how the model behaves, not as a measurement.');
+  }
+  function placeRows(share, k, mgd) {
+    return RC().places(k).map(function (pl) {
+      var s = RC().at(share, pl.ch);
+      return '<tr><td>' + pl.name + ' <span class="muted">(km ' + NF(RC().chInfo(pl.ch).km, 0) + ')</span></td><td>' + NF(s * 100, 0) + ' %</td>' + (mgd != null ? '<td>' + NF(s * mgd * MGD) + ' m³/s</td>' : '') + '</tr>';
+    }).join('');
+  }
+  /* An answer is short: the result in a line or two (html), what a person may want to check folded away (more), and buttons that show it: on the map (map, which repeats what the
+   * answer did to the map) or in one of the charts below (links). */
+  function chartLink(n, o) { var l = { k: 'chart', n: n }; for (var x in (o || {})) l[x] = o[x]; return l; }
+  function mapLink() { return { k: 'map' }; }
+  function runIdFor(src, era, mgd) { var r = findRun([src], mgd || 10, 'all', era) || findRun([src], 10, 'all', era) || findRun([src], 4.2, 'all', era); return r ? r.id : null; }
+  function noLead(s) { return String(s).replace(/^<br>/, ''); }
+  function keyShares(sh, k) {                             // "76 % at the Girvin gauge and 31 % at the Rio Grande", for the points below the release
+    return [[43, 'at the Girvin gauge'], [1, 'at the Rio Grande']].filter(function (x) { return x[0] < k; }).map(function (x) { return '<b>' + NF(RC().at(sh, x[0]) * 100, 0) + ' %</b> ' + x[1]; }).join(' and ');
+  }
+  function reachAnswer(p, api, I) {
+    if (!reachReady()) return { html: 'The profile of the river is not loaded in this page.' };
+    var era = p.era || 'recent', pts = releasePts(p), mgd = p.volume_mgd, ass = p.era_said ? '' : ' ' + I('(Assumed: 2022–2025.)'), k, sh, show, f;
+    if (!pts.length) {
+      var cols = [80, 69, 44], pl = RC().places(80), prof = cols.map(function (c) { return RC().from(c, era).share; });
+      show = function () { api.whole(); api.paintRiver({ share: prof[0], origin: 80, originText: 'release at A', title: 'share of a release at A still in the river' }); api.annotate(shareNotes(prof[0], 80)); };
+      show();
+      return { html: '<b>How far does the water go?</b> Still in the river at the Girvin gauge: ' + prof.map(function (s, i) { return '<b>' + NF(RC().at(s, 43) * 100, 0) + ' %</b> of a release at ' + 'ABC'.charAt(i); }).join(', ') + ' (any volume, ' + ERA_LABEL[era] + '). The map shows A; click the river for any other point.',
+        more: 'Share of a release still in the river, from each site:<table><tr class="muted"><td></td><td>released at A</td><td>at B</td><td>at C</td></tr>' + pl.map(function (q) {
+          return '<tr><td>' + q.name + ' <span class="muted">(km ' + NF(RC().chInfo(q.ch).km, 0) + ')</span></td>' + cols.map(function (c, i) { return '<td>' + (q.ch < c ? NF(RC().at(prof[i], q.ch) * 100, 0) + ' %' : '–') + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>' + noLead(lossList(80, era, I)),
+        links: [mapLink(), chartLink(1, { run: runIdFor('A', era) })], map: show, ask: ['How far does the water go from site B?', 'Release 10 MGD at km 100', 'Compare sites A, B and C at 10 MGD'] };
+    }
+    k = pts[0].ch; f = RC().from(k, era); sh = f.share;
+    var half = RC().crossing(sh, k, 0.5), real = { 80: 1, 69: 1, 44: 1 }[k];
+    show = function () { api.whole(); api.paintRiver({ share: sh, origin: k, originText: 'release at ' + pointShort(k), title: 'share of the release still in the river' }); api.annotate(shareNotes(sh, k)); };
+    show();
+    return { html: '<b>Release at ' + esc(pointShort(k)) + '</b>' + (mgd != null ? ' (' + fmtVol(mgd) + ')' : '') + ', ' + ERA_LABEL[era] + '. Still in the river: ' + keyShares(sh, k) + '.' +
+        (mgd != null && k > 43 ? ' At Girvin that is <b>' + NF(RC().at(sh, 43) * mgd * MGD) + ' m³/s</b>.' : '') +
+        (half ? ' Half is gone between km ' + NF(RC().chInfo(half.ch + 1).km, 0) + ' and ' + NF(half.km, 0) + '.' : ''),
+      more: '<table><tr class="muted"><td></td><td>still in the river</td>' + (mgd != null ? '<td>flow added</td>' : '') + '</tr>' + placeRows(sh, k, mgd) + '</table>' + noLead(lossList(k, era, I)) + '<br>' +
+        I(real ? 'This is a site of the runs: the shares are the finished run.' : 'There is no run at this point: the shares are those the run of site ' + f.src + ' keeps down each stretch (see “How reliable are these results?”).') + ' ' + I('Flow only; the model is a developer build.'),
+      links: [mapLink(), chartLink(1, { run: runIdFor(f.src, era, mgd) })], map: show, ask: ['How far does the water go from site B?', 'Release 10 MGD at km 100'] };
+  }
+  function anywhereAnswer(p, api, I) {
+    if (!reachReady()) return { html: 'The profile of the river is not loaded in this page.' };
+    var era = p.era || 'recent', k = p.at.ch, mgd = p.volume_mgd, ci = RC().chInfo(k);
+    if (mgd == null) return { html: 'How much water at ' + esc(pointName(k)) + '? Any volume from 0.84 to 25 MGD works (the share that stays in the river does not depend on it).', ask: ['4.2 MGD', '10 MGD', '25 MGD'], keep: true };
+    if (k > 80) k = 80;
+    var f = RC().from(k, era), sh = f.share, g = gaugeObs(era, 43), real = { 80: 'A', 69: 'B', 44: 'C' }[k], head = '<b>Release ' + fmtVol(mgd) + ' at ' + esc(pointName(k)) + '</b>, ' + ERA_LABEL[era] + (p.era_said ? '' : ' ' + I('(assumed)')) + ': ';
+    if (g && k > 43) {
+      var add = RC().at(sh, 43) * mgd * MGD, share = add / (add + g.obs_low10_mean_m3s) * 100;
+      head += 'at the Girvin gauge <b>' + NF(add) + ' m³/s</b> arrives (<b>' + NF(RC().at(sh, 43) * 100, 0) + ' %</b> of the release), equal to ' + NF(add / g.obs_median_m3s * 100, 0) + ' % of the observed median flow and <b>' + NF(share, 0) + ' %</b> of the river on the lowest-flow days.';
+    } else head += 'still in the river: ' + keyShares(sh, k) + '.';
+    var show = function () { api.whole(); api.paintRiver({ share: sh, origin: k, originText: 'release at ' + pointShort(k), title: 'share of the release still in the river' }); api.annotate(shareNotes(sh, k)); };
+    show();
+    var rid = runIdFor(f.src, era, real ? mgd : 10), links = [mapLink(), chartLink(1, { run: rid })];
+    if (g && k > 43) links.push(chartLink(5, { run: rid, gauge: '08446500' }));
+    return { html: head,
+      more: 'Mean while the water is released:<table><tr class="muted"><td></td><td>still in the river</td><td>flow added</td></tr>' + placeRows(sh, k, mgd) + '</table>' + noLead(lossList(k, era, I)) + '<br>' +
+        I(real ? 'This is a site of the runs: the numbers are the finished run' + (RUNS().some(function (r) { return r.era === era && Object.keys(r.mgd).join('') === real && Math.abs(r.mgd[real] - mgd) < 0.005 && r.schedule === 'all'; }) ? ' at this volume.' : ' scaled to this volume (the share does not depend on it).')
+          : 'There is no run at this point. The estimate takes the share that the run of site ' + f.src + ' keeps down each stretch of the river (the charts show that run). The same method gives the real runs of B and C to within ' + NF(RC().checkPts(era), 1) + ' points of percent. Flow only; not a permit assessment.'),
+      links: links, map: show, ask: ['How far does the water go from site B?', 'Release ' + mgd + ' MGD at km ' + NF(Math.max(8, ci.km - 40), 0), 'How much do I need to release at site A to get 0.3 m³/s at Girvin?'] };
+  }
+  function mixAnswer(p, api, I) {
+    if (!reachReady()) return { html: 'The profile of the river is not loaded in this page.' };
+    var era = p.era || 'recent', rel = p.mix.map(function (m) { return { ch: m.ch, mgd: m.mgd }; }), M = RC().mix(rel, era), tot = M.total, totMgd = tot / MGD, top = Math.max.apply(null, rel.map(function (r) { return r.ch; }));
+    var rows = RC().places(top).map(function (pl) { var a = RC().at(M.add, pl.ch); return '<tr><td>' + pl.name + ' <span class="muted">(km ' + NF(RC().chInfo(pl.ch).km, 0) + ')</span></td><td>' + NF(a) + ' m³/s</td><td>' + NF(a / tot * 100, 0) + ' %</td></tr>'; }).join('');
+    var g = gaugeObs(era, 43), head = '<b>' + rel.map(function (r) { return fmtVol(r.mgd) + ' at ' + esc(pointShort(r.ch)); }).join(' + ') + '</b> (' + NF(totMgd, 2) + ' MGD together), ' + ERA_LABEL[era] + (p.era_said ? '' : ' ' + I('(assumed)')) + ': ';
+    if (g && top > 43) { var a43 = RC().at(M.add, 43); head += 'at the Girvin gauge <b>' + NF(a43) + ' m³/s</b> arrives (<b>' + NF(a43 / tot * 100, 0) + ' %</b> of the total), equal to ' + NF(a43 / g.obs_median_m3s * 100, 0) + ' % of the observed median flow and ' + NF(a43 / (a43 + g.obs_low10_mean_m3s) * 100, 0) + ' % of the river on the lowest-flow days.'; }
+    else head += NF(RC().at(M.add, 1) / tot * 100, 0) + ' % of the total reaches the Rio Grande.';
+    var abc = findRun(['A', 'B', 'C'], 4.2, 'all', era), chk = '';
+    if (abc) {
+      var gi = abc.gauges.filter(function (x) { return x.site_no === '08446500'; })[0], s3 = (RC().at(RC().from(80, era).share, 43) + RC().at(RC().from(69, era).share, 43) + RC().at(RC().from(44, era).share, 43)) / 3 * 100;
+      if (gi) chk = ' Check: for A + B + C at 4.2 MGD each, adding the single-site shares gives ' + NF(s3, 1) + ' % at the Girvin gauge and the finished run gives ' + NF(gi.arrives_pct, 1) + ' %.';
+    }
+    var sh = M.add.map(function (v) { return v / tot; }), same = rel.every(function (r) { return Math.abs(r.mgd - rel[0].mgd) < 0.005; }), sites = rel.map(function (r) { return { 80: 'A', 69: 'B', 44: 'C' }[r.ch]; }), run = same && sites.every(Boolean) ? findRun(sites.slice().sort(), rel[0].mgd, 'all', era) : null;
+    var show = function () { api.whole(); api.paintRiver({ share: sh, origin: top, originText: 'release', title: 'added flow as a share of the total released' }); api.annotate(RC().places(top).map(function (pl) { return { channel: pl.ch, text: NF(RC().at(M.add, pl.ch)) + ' m³/s' }; })); };
+    show();
+    return { html: head,
+      more: 'Mean while the water is released:<table><tr class="muted"><td></td><td>flow added</td><td>of the total released</td></tr>' + rows + '</table>' +
+        I('This is the sum of the single-site results (the flows add).' + chk + (rel.some(function (r) { return r.mgd > 25; }) || totMgd > 25 ? ' One of the volumes or the total is above 25 MGD, the largest run: the share is assumed to stay the same.' : '') + ' Flow only; not a permit assessment.'),
+      links: [mapLink()].concat(run ? [chartLink(1, { run: run.id }), chartLink(5, { run: run.id, gauge: '08446500' })] : []), map: show, ask: ['Release 10 MGD at site A', 'How far does the water go from site B?'] };
+  }
+  function inverseAnswer(p, api, I) {
+    if (!reachReady()) return { html: 'The profile of the river is not loaded in this page.' };
+    var era = p.era || 'recent', ch = p.target_ch || 43, tgt = p.target, g = gaugeObs(era, ch), want, how, goal, nm = TARGET_NAME[ch] || ('channel ' + ch);
+    var eg = ['How much do I need to release at site A to get 0.3 m³/s at Girvin?', 'How much can I release at site A so that it is at most 50 % of the river at Girvin on the lowest-flow days?'];
+    if (!tgt) return { html: 'What should the release deliver? For example: “' + eg[0] + '”, or “' + eg[1] + '”', ask: eg };
+    if (tgt.kind === 'cap') {
+      if (!(tgt.pct > 0 && tgt.pct < 100)) return { html: 'The share of the river has to be between 0 and 100 %.', ask: eg };
+      if (!g) return { html: 'The share of the river needs a gauge: the Orla, Grandfalls, Girvin or Sheffield gauge. For example: “' + eg[1] + '”', ask: eg };
+      want = tgt.pct / (100 - tgt.pct) * g.obs_low10_mean_m3s;
+      goal = 'To keep the release at most <b>' + NF(tgt.pct, 0) + ' %</b> of the river at ' + nm + ' on the lowest-flow days (at most ' + NF(want) + ' m³/s arriving)';
+      how = 'so that the release is at most <b>' + NF(tgt.pct, 0) + ' %</b> of the observed river at ' + nm + ' on the lowest 10 % of days (the river there then averages ' + NF(g.obs_low10_mean_m3s) + ' m³/s, ' + ERA_LABEL[era] + '): at most ' + NF(want) + ' m³/s arriving';
+    } else { want = tgt.m3s; goal = 'To add <b>' + NF(want) + ' m³/s</b> at ' + nm; how = 'to add <b>' + NF(want) + ' m³/s</b> at ' + nm; }
+    var sites = p.site && SITE_CH[p.site] ? [SITE_CH[p.site]] : [80, 69, 44], rows = [], inl = [], fl = false;
+    sites.forEach(function (k) {
+      if (!(ch < k)) return;
+      var s = RC().at(RC().from(k, era).share, ch), mg = want / (s * MGD), note = mg > 25 ? ' <span class="muted">(above the largest run, 25 MGD)</span>' : mg < 0.84 ? ' <span class="muted">(below the smallest run, 0.84 MGD)</span>' : '';
+      if (mg > 25 || mg < 0.84) fl = true;
+      inl.push('site ' + { 80: 'A', 69: 'B', 44: 'C' }[k] + ' <b>' + NF(mg, mg < 10 ? 2 : 1) + ' MGD</b>' + (mg > 25 || mg < 0.84 ? '*' : ''));
+      rows.push('<tr><td>' + pointName(k) + '</td><td>' + NF(s * 100, 0) + ' %</td><td><b>' + NF(mg, mg < 10 ? 2 : 1) + ' MGD</b>' + note + '</td><td>' + fmtN(mg * 1120.2) + ' acre-ft per year</td></tr>');
+    });
+    if (!rows.length) return { html: 'That place is upstream of the release: nothing from it reaches ' + nm + '.', ask: eg };
+    var k0 = sites[0], sh = RC().from(k0, era).share;
+    var show = function () { api.whole(); api.paintRiver({ share: sh, origin: k0, originText: 'release at ' + pointShort(k0), title: 'share of the release still in the river' }); api.annotate([{ channel: ch, text: NF(want) + ' m³/s' }]); };
+    show();
+    return { html: goal + ', release: ' + inl.join(', ') + '.' + (fl ? ' ' + I('(* outside the runs, 0.84 to 25 MGD)') : '') + (p.era_said ? '' : ' ' + I('(Assumed: 2022–2025.)')),
+      more: '<b>Volume to release</b> ' + how + ', years ' + ERA_LABEL[era] + ':<table><tr class="muted"><td>release at</td><td>reaches it</td><td>release needed</td><td></td></tr>' + rows.join('') + '</table>' +
+        I('Worked back from the share that stays in the river (the same for any volume). ' + (fl ? 'Volumes outside 0.84 to 25 MGD were not run: the share is assumed to stay the same. ' : '') + 'This is the mean while the water is released; on single days it varies with the river. Flow only; not a permit assessment.'),
+      links: [mapLink()], map: show, ask: ['Release 10 MGD at site A', 'How far does the water go from site B?'] };
   }
 
   /* the answer: {html, ask:[quick replies]} ; may move the map through api */
@@ -467,6 +672,10 @@
     if (p.intent === 'eras') return erasAnswer(p, api);
     if (p.intent === 'drydays') return dryDaysAnswer(p, api, I);
     if (p.intent === 'months') return monthsAnswer(p, api, I);
+    if (p.intent === 'reach') return reachAnswer(p, api, I);
+    if (p.intent === 'anywhere') return anywhereAnswer(p, api, I);
+    if (p.intent === 'mix') return mixAnswer(p, api, I);
+    if (p.intent === 'inverse') return inverseAnswer(p, api, I);
     if (p.intent === 'where') {
       var s = siteBy(api, p.site); if (!s) return { html: 'I could not find that place.' };
       api.site(api.sites.indexOf(s));
@@ -476,10 +685,19 @@
       var sub = null, note = '';
       if (p.subbasin != null) sub = api.subbasinById(p.subbasin);
       else if (p.site) { var s2 = siteBy(api, p.site); if (s2) { sub = api.subbasinAt(s2.lon, s2.lat); note = ' around ' + esc(s2.name); } }
-      if (!sub) return { html: p.subbasin != null ? 'There is no subbasin ' + p.subbasin + ' in this model (numbers go from 1 to 637).' : 'Which subbasin number, or which site? For example: "land use of subbasin 95".', ask: p.subbasin != null ? [] : ['Land use of subbasin 95', 'Land use at Girvin'] };
+      api.base(p.layer || 'landuse');                                                     // the map shows the layer asked about
+      var what = { slope: 'slope', soil: 'soil', terrain: 'elevation' }[p.layer] || 'land use';
+      if (!sub) return { html: p.subbasin != null ? 'There is no subbasin ' + p.subbasin + ' in this model (numbers go from 1 to 309).' : 'The map now shows the ' + what + ' of the model. For the numbers, which subbasin number, or which site? For example: "slope and soil at Girvin".', ask: p.subbasin != null ? [] : ['Slope and soil at Girvin', 'Land use of subbasin 95', 'Elevation at site A'] };
       api.subbasin(sub.id);
-      var rows = api.classes.map(function (c, i) { return [c, sub.pct[i]]; }).filter(function (r) { return r[1] >= 0.05; }).sort(function (a, b) { return b[1] - a[1]; });
-      return { html: '<b>Subbasin ' + sub.id + '</b>' + note + ' (land use of the model): ' + rows.map(function (r) { return r[0] + ' ' + r[1].toFixed(1) + '%'; }).join(', ') + '.' };
+      var rows = api.classes.map(function (c, i) { return [c, sub.pct[i]]; }).filter(function (r) { return r[1] >= 0.05; }).sort(function (a, b) { return b[1] - a[1]; }), tx = '';
+      if (sub.el) {
+        var gn = ['A', 'B', 'C', 'D'], gt = (sub.hg || []).map(function (x, i) { return gn[i] + ' ' + Math.round(x) + ' %'; }).filter(function (x, i) { return sub.hg[i] >= 0.5; }).join(', ');
+        tx = '<br>Elevation <b>' + sub.el[0] + ' m</b> on average (' + sub.el[1] + ' to ' + sub.el[2] + ' m); mean slope <b>' + sub.sl + ' %</b>; soil runoff group ' + gt + ' ' + I('(A: water soaks in fast, D: slowly)') + (sub.hru ? '; ' + sub.hru + ' HRUs.' : '.');
+      }
+      var top3 = rows.slice(0, 3).map(function (r) { return r[0] + ' ' + r[1].toFixed(0) + ' %'; }).join(', '), dom = '', hg = sub.hg || [], gi2 = hg.length ? hg.indexOf(Math.max.apply(null, hg)) : -1;
+      if (sub.el) dom = '; elevation <b>' + sub.el[0] + ' m</b>, slope <b>' + sub.sl + ' %</b>' + (gi2 >= 0 ? ', soil group <b>' + 'ABCD'.charAt(gi2) + '</b> (' + Math.round(hg[gi2]) + ' %)' : '');
+      return { html: '<b>Subbasin ' + sub.id + '</b>' + note + ': ' + top3 + dom + '.', more: 'Land use of the model (from the model\u2019s own files): ' + rows.map(function (r) { return r[0] + ' ' + r[1].toFixed(1) + '%'; }).join(', ') + '.' + tx,
+        links: [mapLink()], map: function () { api.base(p.layer || 'landuse'); api.subbasin(sub.id); } };
     }
     if (p.intent === 'runs') {
       if (!RUNS().length) return { html: 'No run results are loaded in this page.' };
@@ -487,7 +705,7 @@
         return '<tr class="muted"><td colspan="4"><b>' + ERA_LABEL[e] + '</b>' + (e === 'recent' ? ' (the default: the effect of a release today)' : ' (the earlier set; say \u201c2003\u20132009\u201d)') + '</td></tr>' + RUNS().filter(function (r) { return r.era === e; }).map(function (r) {
           return '<tr><td>' + Object.keys(r.mgd).join('+') + '</td><td>' + Object.keys(r.mgd).map(function (k) { return r.mgd[k]; }).join(' + ') + ' MGD</td><td>' + (r.schedule === 'all' ? 'all year' : periodText(r.schedule, r.era)) + '</td><td class="muted">' + esc(r.basis) + '</td></tr>'; }).join('');
       }).join('');
-      return { html: '<b>The runs in this example</b>: the same 14 scenarios for two sets of years (all flow only):<table>' + perEra + '</table>' +
+      return { html: '<b>28 runs</b>: the same 14 scenarios for 2022\u20132025 and for 2003\u20132009 (flow only), released at A, B or C, from 0.84 to 25 MGD.', more: '<table>' + perEra + '</table>' +
         I('Ask, for example: \u201cRelease 10 MGD at site A\u201d, or \u201cCompare sites A, B and C at 25 MGD\u201d. With no years named you get 2022\u20132025.'), ask: ['Release 4.2 MGD at A, B and C', 'Release 10 MGD at site A in June to September', 'Release 10 MGD at site A in the earlier years 2003-2009'] };
     }
     if (p.intent === 'release') return decideRelease(p, api, I);
@@ -511,20 +729,21 @@
           : (p.period === 'all' ? 'There is no run for that combination of sites.' : 'A release ' + { dry: 'only in ' + dryTxt2, summer: 'only from June to September' }[p.period] + ' was run only for site A at 10 MGD.');
         return { html: said + '<br>' + msg + ' ' + I('I will not make up a number for a run that does not exist.'), ask: vols.length ? vols.map(function (x) { return x + ' MGD'; }) : (p.period === 'all' ? [] : ['Release 10 MGD at site A in June to September', 'Release 10 MGD at site A in ' + dryTxt2]), keep: vols.length > 0 };
       }
-      return { html: said + releaseTables(run, p, api, I) };
+      var rt0 = releaseTables(run, p, api, I);
+      return { html: said + '<br>' + rt0.head, more: rt0.more, links: rt0.links, map: rt0.map };
     }
     var ak = askAnswer(); return { html: 'I did not find a question I can answer in that. ' + ak.html, ask: ak.ask };
   }
 
   function mount(el, api) {
-    el.innerHTML = '<div class="pe-chat"><b>Ask about the example</b> <span class="muted">typed, in English. It answers from a fixed set of questions: nothing is sent anywhere.</span>' +
+    el.innerHTML = '<div class="pe-chat"><div><b>Ask about the example</b> <span class="muted">it answers from the finished runs; nothing is sent anywhere</span></div>' +
       '<div id="peLog" class="pe-log" aria-live="polite"></div>' +
       '<form id="peForm" class="pe-form"><input id="peQ" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Release 4.2 MGD at site A" aria-label="Your question"><button type="button" id="peMic" class="pe-mic" aria-label="Speak your question" title="Speak (optional)">&#127908;</button><button class="reveal" type="submit">Ask</button></form>' +
-      '<label class="pe-kap">κ = cost of asking ÷ cost of a wrong answer <output id="peKo">0.30</output><input type="range" id="peK" min="0.05" max="0.5" step="0.05" value="0.3" aria-label="kappa"></label>' +
+      '<div class="pe-chips" id="peChips"></div>' +
       '<div id="peVoiceBox" class="pe-voice" hidden></div>' +
-      '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either. <label>Voice language <select id="peVL" aria-label="Voice language"><option value="en">English</option><option value="es">Espa\u00f1ol</option></select></label> <label>Voice model <select id="peVM" aria-label="Voice model"><option value="tiny">Fast (tiny)</option><option value="base" selected>Better (base)</option><option value="small">Best for accents (small)</option></select></label></p>' +
-      '<div class="pe-chips" id="peChips"></div></div>';
-    var log = document.getElementById('peLog'), q = document.getElementById('peQ'), pend = null;
+      '<details class="pe-set"><summary>Voice and settings</summary><label class="pe-kap">κ = cost of asking ÷ cost of a wrong answer <output id="peKo">0.30</output><input type="range" id="peK" min="0.05" max="0.5" step="0.05" value="0.3" aria-label="kappa"></label><p class="muted" style="margin:6px 0 0;font-size:12.5px">Voice is optional and works on this computer: the audio is turned into text by a small speech model (Whisper) inside your browser and is never sent anywhere. Typed questions never leave the page either. <label>Voice language <select id="peVL" aria-label="Voice language"><option value="en">English</option><option value="es">Espa\u00f1ol</option></select></label> <label>Voice model <select id="peVM" aria-label="Voice model"><option value="tiny">Fast (tiny)</option><option value="base" selected>Better (base)</option><option value="small">Best for accents (small)</option></select></label></p></details></div>';
+    var log = document.getElementById('peLog'), q = document.getElementById('peQ'), pend = null, lastVol = 10;
+    if (api.onPick) api.onPick(function (ch) { go('Release ' + lastVol + ' MGD at channel ' + ch); });
     function add(cls, html, isText) { var d = document.createElement('div'); d.className = 'pe-msg ' + cls; if (isText) d.textContent = html; else d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; }
     function chips(list, into) { into.innerHTML = ''; list.forEach(function (x) { var b = document.createElement('button'); b.type = 'button'; b.textContent = x; b.onclick = function () { go(x); }; into.appendChild(b); }); }
     function go(text) {
@@ -532,7 +751,7 @@
       add('me', looksSpanish(text) ? text + '  \u2192  ' + esToEn(text) : text, true); q.value = '';
       var p = parse(text), lone = /^(site\s*)?([abc])$/i.exec(text), vonly = /^\s*(\d+(?:\.\d+)?)\s*(mgd)?\s*$/i.exec(text), sonly = /^(all years|the dry year( 20\d\d)?|june to september)$/i.test(text.trim());
       if (pend && (lone || vonly || sonly || (p.intent === 'help' && (p.site || p.volume_mgd != null)))) {
-        var m = { intent: pend.intent, site: pend.site, sites: pend.sites, compare: pend.compare, volume_mgd: pend.volume_mgd, period: pend.period, era: pend.era };
+        var m = { intent: pend.intent, at: pend.at, site: pend.site, sites: pend.sites, compare: pend.compare, volume_mgd: pend.volume_mgd, period: pend.period, era: pend.era };
         if (lone) { m.site = lone[2].toUpperCase(); m.sites = [m.site]; }
         if (p.site) { m.site = p.site; m.sites = p.sites; }
         if (vonly) m.volume_mgd = parseFloat(vonly[1]);
@@ -541,17 +760,36 @@
         if (p.era_said && p.era) m.era = p.era;
         p = parse(buildText(m));
       }
-      var a = answer(p, api); pend = a.keep ? { site: p.site, sites: p.sites, volume_mgd: p.volume_mgd, period: p.assumed.some(function (a) { return /schedule/.test(a); }) ? null : p.period, era: p.era_said ? p.era : null, intent: ['compare', 'drydays', 'months'].indexOf(p.intent) >= 0 ? p.intent : 'release', compare: p.compare } : null;
-      var d = add('bot', a.html);
+      if (p.volume_mgd != null && p.units && p.units[1] === 'mgd') lastVol = p.volume_mgd;
+      var a = answer(p, api); pend = a.keep ? { at: p.at && p.at.ch, site: p.site, sites: p.sites, volume_mgd: p.volume_mgd, period: p.assumed.some(function (a) { return /schedule/.test(a); }) ? null : p.period, era: p.era_said ? p.era : null, intent: ['compare', 'drydays', 'months', 'anywhere'].indexOf(p.intent) >= 0 ? p.intent : 'release', compare: p.compare } : null;
+      var d = add('bot', a.html), act = a.map;
+      if (a.links && a.links.length) {
+        var lr = document.createElement('div'); lr.className = 'pe-links';
+        a.links.forEach(function (l) {
+          var b = document.createElement('button'); b.type = 'button';
+          b.textContent = l.k === 'map' ? 'Show on the map' : CHART_LABEL[l.n] + (l.t ? ' (' + l.t + ')' : '') + ' \u2193';
+          b.onclick = function () { if (l.k === 'map') { if (act) act(); if (api.focus) api.focus(); } else if (root.PecosEffects) root.PecosEffects.focus(l.n, l); };
+          lr.appendChild(b);
+        });
+        d.appendChild(lr);
+      }
+      if (a.more) { var dt = document.createElement('details'); dt.className = 'pe-more'; dt.innerHTML = '<summary>Details and caveats</summary><div>' + a.more + '</div>'; d.appendChild(dt); }
       if (a.ask && a.ask.length) { var c = document.createElement('div'); c.className = 'pe-chips'; d.appendChild(c); chips(a.ask, c); }
+      var prev = d.previousSibling; log.scrollTop = prev ? Math.max(0, prev.offsetTop - log.offsetTop - 6) : log.scrollHeight;       // the question stays on top, with the start of its answer below
     }
     function buildText(m) {
+      if (m.intent === 'anywhere' && m.at) return 'release at channel ' + m.at + (m.volume_mgd != null ? ' ' + m.volume_mgd + ' mgd' : '') + (m.era === 'early' ? ' earlier years' : m.era === 'recent' ? ' recent years' : '');
       var s = (m.intent === 'drydays' ? 'how many dry days ' : m.intent === 'months' ? 'which months ' : '') + (m.intent === 'compare' || m.compare ? 'compare sites ' + (m.compare || ['A', 'B', 'C']).join(' and ') : (m.sites && m.sites.length > 1 ? 'release at sites ' + m.sites.join(', ') : 'release at site ' + (m.site || '')));
       if (m.volume_mgd != null) s += ' ' + m.volume_mgd + ' mgd';
       if (m.period === 'dry') s += ' dry year' + (m.era === 'early' ? ' 2003' : m.era === 'recent' ? ' 2024' : ''); else if (m.period === 'summer') s += ' june to september'; else if (m.period === 'all') s += ' all years';
       if (m.era === 'early' && m.period !== 'dry') s += ' earlier years'; else if (m.era === 'recent' && m.period !== 'dry') s += ' recent years';
       return s;
     }
+    (function () {                                                                  // κ below 1 - (highest reachable p) would decline every request: the slider starts above it
+      var kmin = Math.ceil((1 - ceilP()) * 20 - 1e-9) / 20, s = document.getElementById('peK');
+      if (kmin > parseFloat(s.min)) { s.min = String(kmin); if (parseFloat(s.value) < kmin) s.value = String(kmin); }
+      s.parentNode.insertAdjacentHTML('afterend', '<p class="muted" style="margin:0 0 6px;font-size:12px">The slider starts at ' + kmin.toFixed(2) + ': with these constants a single exact match reaches p = ' + (ceilP() * 100).toFixed(0) + ' %, so a smaller κ would decline every request.</p>');
+    })();
     document.getElementById('peK').oninput = function () { document.getElementById('peKo').textContent = parseFloat(this.value).toFixed(2); };
     document.getElementById('peForm').onsubmit = function (e) { e.preventDefault(); go(q.value); };
     /* VOICE, ALL LOCAL. The page captures the microphone itself (an AudioWorklet) and keeps the samples in memory. Whisper (tiny, base or small) runs in a WEB WORKER, so the
@@ -710,7 +948,7 @@
       ok.onclick = function () { agreed = true; box.hidden = true; listen(); }; no.onclick = function () { box.hidden = true; };
     };
     chips(EXAMPLES, document.getElementById('peChips'));
-    add('bot', 'Hi. Tell me where to release the treated water and how much, and I will show what the runs of the model say. Examples are below.');
+    add('bot', 'Hi. Tell me where to release the treated water and how much. The answer is short; the map shows where the water goes and a button takes you to the chart. Try a question below, or click the river.');
   }
 
   root.PecosChat = { parse: parse, mount: mount, fixSpeech: fixSpeech, esToEn: esToEn, looksSpanish: looksSpanish, MGD: MGD };

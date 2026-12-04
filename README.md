@@ -31,6 +31,12 @@ Two doors, one rule: if you type, everything goes in the same box; if you bring 
   risk: every finding names the exact file/line or pattern that triggered it. Answers the
   **documentable majority** of setup, crash, and configuration questions, and tells you when a
   question is *not* documentable so you don't get a false-confidence answer.
+- **Example: Pecos** — a ready-made example of a model on a map (a SWAT+ model of the Pecos River
+  with a groundwater module). Click the river, or ask in English or Spanish what a release of treated
+  produced water would do; each answer is short and has buttons that show it on the map and in the
+  charts. The numbers are read from finished runs of the model (flow only, a model that is not
+  calibrated, a developer build), never made up, and a question with no run behind it is declined.
+  It is a prototype, not a permit assessment.
 
 It does not replace the official Google Groups. It is a triage layer in front of them: it
 resolves the same procedural questions that get asked hundreds of times, and it drafts a

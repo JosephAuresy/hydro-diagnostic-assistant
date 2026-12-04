@@ -21,7 +21,13 @@
     '#peEffects .ef-dot{fill:var(--accent);stroke:var(--surface);stroke-width:2}#peEffects .ef-bar{fill:var(--accent)}#peEffects .ef-neg{fill:var(--red)}' +
     '#peEffects table{border-collapse:collapse;font-size:12.5px;margin:6px 0}#peEffects td,#peEffects th{padding:3px 9px;text-align:right;font-weight:400;border-bottom:1px solid var(--border)}' +
     '#peEffects td:first-child,#peEffects th:first-child{text-align:left}#peEffects th{color:var(--muted);font-size:12px}' +
-    '#peEffects details{margin-top:4px;font-size:12.5px}#peEffects summary{cursor:pointer;color:var(--accent-text)}';
+    '#peEffects details{margin-top:4px;font-size:12.5px}#peEffects summary{cursor:pointer;color:var(--accent-text)}' +
+    '#peEffects #ef3{overflow-x:auto}' +
+    '#peEffects .ef-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px}@media (max-width:1100px){#peEffects .ef-two{display:block}}' +
+    '#peEffects .ef-sec{min-width:0;scroll-margin-top:12px;border-radius:10px;padding:0 8px;margin:0 -8px}#peEffects .ef-sec.ef-hot{background:var(--accent-bg);box-shadow:0 0 0 2px var(--accent)}' +
+    '#peEffects .ef-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}' +
+    '#peEffects .ef-up{margin-left:auto;background:none;border:0;color:var(--accent-text);font:inherit;font-size:12.5px;font-weight:400;cursor:pointer;padding:0}#peEffects .ef-up:hover{text-decoration:underline}' +
+    '#peEffects .ef-nav{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}#peEffects .ef-nav button{background:var(--surface-1);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:3px 11px;font:inherit;font-size:12.5px;cursor:pointer}#peEffects .ef-nav button:hover{border-color:var(--accent)}';
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function f(x, d) { return Number(x).toFixed(d == null ? 3 : d); }
@@ -166,12 +172,14 @@
       'Flow only (no salts yet) and a developer build of the model. <b>This page shows runs that were already made; it does not run the model.</b></p>' +
       '<div class="ef-row"><label>Years <select id="efEra"><option value="recent">2022–2025 (the river today)</option><option value="early">2003–2009 (earlier runs)</option></select></label></div><div id="efNote"></div>' +
       '<div class="ef-row"><label>Run <select id="efRun"></select></label><label>Point for views 2 and 4 <select id="efPt">' + popts + '</select></label></div>' +
-      '<div class="ef-h">1. How much of the release is still in the river</div><div id="ef1"></div>' +
-      '<div class="ef-h">2. The flow-duration curve at the chosen point (the model’s own flows)</div><div id="ef2"></div>' +
-      '<div class="ef-h">3. Which site raises the flow where</div><div class="ef-row"><label>Volume <select id="efVol"><option>4.2</option><option selected>10</option><option>25</option></select></label>' +
-      '<label>Flow <select id="efMet"><option value="low" selected>low flow (exceeded 90 % of days)</option><option value="median">median flow</option><option value="mean">mean flow</option></select></label></div><div id="ef3"></div>' +
-      '<div class="ef-h">4. Month by month at the chosen point</div><div id="ef4"></div>' +
-      '<div class="ef-h">5. The observed river with the release added</div><div class="ef-row"><label>USGS gauge <select id="efGauge">' + gopts + '</select></label></div><div id="ef5"></div>';
+      '<div class="ef-nav" id="efNav"><span class="muted">Go to</span><button type="button" data-n="1">1 Still in the river</button><button type="button" data-n="2">2 Flow curve</button><button type="button" data-n="3">3 Which site</button><button type="button" data-n="4">4 Months</button><button type="button" data-n="5">5 Observed river</button></div>' +
+      '<div class="ef-two">' +
+      '<section class="ef-sec" id="efS1"><div class="ef-h">1. How much of the release is still in the river<button type="button" class="ef-up">↑ map and chat</button></div><div id="ef1"></div></section>' +
+      '<section class="ef-sec" id="efS2"><div class="ef-h">2. The flow-duration curve at the chosen point (the model’s own flows)<button type="button" class="ef-up">↑ map and chat</button></div><div id="ef2"></div></section>' +
+      '<section class="ef-sec" id="efS3"><div class="ef-h">3. Which site raises the flow where<button type="button" class="ef-up">↑ map and chat</button></div><div class="ef-row"><label>Volume <select id="efVol"><option>4.2</option><option selected>10</option><option>25</option></select></label>' +
+      '<label>Flow <select id="efMet"><option value="low" selected>low flow (exceeded 90 % of days)</option><option value="median">median flow</option><option value="mean">mean flow</option></select></label></div><div id="ef3"></div></section>' +
+      '<section class="ef-sec" id="efS4"><div class="ef-h">4. Month by month at the chosen point<button type="button" class="ef-up">↑ map and chat</button></div><div id="ef4"></div></section>' +
+      '<section class="ef-sec" id="efS5"><div class="ef-h">5. The observed river with the release added<button type="button" class="ef-up">↑ map and chat</button></div><div class="ef-row"><label>USGS gauge <select id="efGauge">' + gopts + '</select></label></div><div id="ef5"></div></section></div>';
     var $ = function (id) { return document.getElementById(id); };
     function fillRuns(keep) {
       $('efRun').innerHTML = R.filter(function (r) { return r.era === ERA; }).map(function (r) { return '<option value="' + r.id + '">' + esc(label(r)) + '</option>'; }).join('');
@@ -185,11 +193,25 @@
     }
     $('efEra').onchange = function () { ERA = this.value; fillRuns(); render(); };
     ['efRun', 'efPt', 'efVol', 'efMet', 'efGauge'].forEach(function (id) { $(id).onchange = render; });
+    var toTop = function () { var tp = document.getElementById('peTop'); if (tp) tp.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    Array.prototype.forEach.call(host.querySelectorAll('.ef-up'), function (b) { b.onclick = toTop; });
+    Array.prototype.forEach.call(host.querySelectorAll('#efNav button'), function (b) { b.onclick = function () { root.PecosEffects.focus(parseInt(b.getAttribute('data-n'), 10)); }; });
     $('efEra').value = ERA; fillRuns(); render(); built = true;
   }
 
   root.PecosEffects = {
     mount: function (host) { E = root.PECOS_EFFECTS; R = root.PECOS_RESULTS && root.PECOS_RESULTS.runs; if (!E || !R || !host) return; build(host); },
+    /* a link in a chat answer: set the run, point, gauge or volume the answer is about, then bring view n into sight and mark it for a moment */
+    focus: function (n, o) {
+      if (!built) return; o = o || {};
+      var g = function (id) { return document.getElementById(id); };
+      if (o.run) this.show(o.run);
+      if (o.pt != null && g('efPt')) { g('efPt').value = String(o.pt); if (g('efPt').value === String(o.pt)) g('efPt').onchange(); }
+      if (o.gauge && g('efGauge')) { g('efGauge').value = o.gauge; if (g('efGauge').value === o.gauge) g('efGauge').onchange(); }
+      if (o.vol != null && g('efVol')) { g('efVol').value = String(o.vol); if (g('efVol').value === String(o.vol)) g('efVol').onchange(); }
+      var s = g('efS' + n);
+      if (s) { s.scrollIntoView({ behavior: 'smooth', block: 'start' }); s.classList.add('ef-hot'); setTimeout(function () { s.classList.remove('ef-hot'); }, 1800); }
+    },
     show: function (id) {
       var s = document.getElementById('efRun'), r = runInfo(id), e = document.getElementById('efEra');
       if (!(built && s && r)) return;
