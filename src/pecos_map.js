@@ -51,6 +51,7 @@
     '#pecosRoot .pe-wrap{position:relative;flex:1 1 auto;min-height:340px}' +
     '#pecosRoot canvas{display:block;position:absolute;left:0;top:0;width:100%;height:100%;border-radius:12px;border:1px solid var(--border);background:#10151a;touch-action:none;cursor:grab}' +
     '#pecosRoot canvas:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}' +
+    ':root[data-theme="light"] #pecosRoot canvas{background:#e4e9ee}' +
     '#pecosRoot canvas.pe-flash{box-shadow:0 0 0 3px var(--accent)}' +
     '#pecosRoot .pe-zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:4px}' +
     '#pecosRoot .pe-zoom button{width:34px;height:34px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:19px;cursor:pointer;line-height:1}' +
@@ -174,6 +175,7 @@
     if (root.PecosEffects) root.PecosEffects.mount(document.getElementById('peEffects'));
     if (root.PecosCutB) root.PecosCutB.mount(document.getElementById('peCutB'));
     new (root.ResizeObserver || function () { return { observe: function () {} }; })(function () { size(); if (S.touched) draw(); else fit(false); }).observe(S.cv);
+    if (root.MutationObserver) new MutationObserver(function () { draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });   // the map follows the page theme
     size(); fit(false); info();
   }
 
@@ -220,10 +222,11 @@
     if (!S.ctx || !S.w) return;
     var D = S.D, ctx = S.ctx, v = S.view;
     ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
-    ctx.fillStyle = '#10151a'; ctx.fillRect(0, 0, S.w, S.h);
+    var pageLight = document.documentElement.getAttribute('data-theme') === 'light';                       // the light page gets a light map background
+    ctx.fillStyle = pageLight ? '#e4e9ee' : '#10151a'; ctx.fillRect(0, 0, S.w, S.h);
     var sat = document.getElementById('peSat').checked;
     if (sat) tiles();
-    var bim = S.imgs[S.base], light = !sat && (S.base === 'terrain' || S.base === 'slope' || S.base === 'soil');
+    var bim = S.imgs[S.base], light = !sat && (S.base === 'terrain' || S.base === 'slope' || S.base === 'soil' || (pageLight && S.base === 'none'));
     if (bim && bim.complete && bim.naturalWidth) {
       var b = D.landuse.bounds_3857, a = merc(b[0], b[3]), c = merc(b[2], b[1]);
       ctx.globalAlpha = sat ? 0.55 : 0.92; ctx.imageSmoothingEnabled = v.z < 9;
@@ -264,9 +267,9 @@
         ctx.fillStyle = '#fff'; ctx.fillText(n.text, x, y + 0.5);
       });
     }
-    ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'rgba(233,235,238,0.85)';
+    ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = pageLight && !sat ? 'rgba(26,26,24,0.9)' : 'rgba(233,235,238,0.85)';
     var cap = sat ? 'Imagery: USGS The National Map  |  positions: Pecos model' : 'Positions: Pecos model (WGS84)';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(11,12,14,0.85)'; ctx.strokeText(cap, S.w - 8, S.h - 7); ctx.fillText(cap, S.w - 8, S.h - 7);
+    ctx.lineWidth = 3; ctx.strokeStyle = pageLight && !sat ? 'rgba(255,255,255,0.85)' : 'rgba(11,12,14,0.85)'; ctx.strokeText(cap, S.w - 8, S.h - 7); ctx.fillText(cap, S.w - 8, S.h - 7);
   }
   /* the river painted by the share of the release still in it: the same blue as the river, deep and thick where all of it is there, pale and thin where little is left. One hue,
      light to dark, so it reads as "water that thins out"; a dark edge keeps the pale end readable on any background. */
@@ -291,7 +294,8 @@
       ctx.font = '700 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       var lab = S.paint.originText || 'release'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(11,12,14,0.9)'; ctx.strokeText(lab, o[0] + 16, o[1] - 15); ctx.fillStyle = '#fff'; ctx.fillText(lab, o[0] + 16, o[1] - 15);
     }
-    var x = 12, y = S.h - 56, w2 = 160, k;                               // legend: the river from deep and thick (all of it) to pale and thin (little)
+    ctx.font = '11px sans-serif';
+    var x = 12, y = S.h - 56, w2 = Math.max(160, Math.ceil(ctx.measureText(S.paint.title || 'share of the release still in the river').width)), k;                             // legend: the river from deep and thick (all of it) to pale and thin (little)
     ctx.fillStyle = 'rgba(11,12,14,0.82)'; ctx.fillRect(x - 6, y - 24, w2 + 12, 62);
     ctx.fillStyle = '#e9ebee'; ctx.font = '11px sans-serif'; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     ctx.fillText(S.paint.title || 'share of the release still in the river', x, y - 9);
